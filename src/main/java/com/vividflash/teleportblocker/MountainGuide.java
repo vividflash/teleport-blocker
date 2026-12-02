@@ -40,6 +40,9 @@ public final class MountainGuide
 {
     private static final String FOLLOW_OPTION = "Follow";
     private static final String FOLLOW_KEY = StripAndLowercase.of(FOLLOW_OPTION);
+    // The Varlamore guide's Talk-to chat asks this before the trip.
+    private static final String FOLLOW_TITLE = "Follow the guide?";
+    private static final String FOLLOW_YES = "Yes.";
 
     private static final Set<Integer> QUIDAMORTEM_GUIDE_IDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
         NpcID.RAIDS_MOUNTAINGUIDE_1OP, NpcID.RAIDS_MOUNTAINGUIDE_2OPS, NpcID.RAIDS_MOUNTAINGUIDE_TEMPLE_MULTI,
@@ -65,6 +68,11 @@ public final class MountainGuide
     public static boolean isFollow(String option)
     {
         return FOLLOW_KEY.equals(StripAndLowercase.of(option));
+    }
+
+    public static boolean isFollowYes(String title, String line)
+    {
+        return FOLLOW_TITLE.equals(title) && FOLLOW_YES.equals(line);
     }
 
     // The destinations in the order of the config, each paired with the picker line that picks it

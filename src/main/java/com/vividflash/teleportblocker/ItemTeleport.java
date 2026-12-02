@@ -203,7 +203,7 @@ public enum ItemTeleport
         SLAYER_RING("Slayer ring", "slayer ring", InterfaceID.Wornitems.SLOT12),
         DIGSITE_PENDANT("Digsite pendant", "digsite pendant", InterfaceID.Wornitems.SLOT2),
         BURNING_AMULET("Burning amulet", "burning amulet", InterfaceID.Wornitems.SLOT2),
-        SAILORS_AMULET("Sailors' amulet", "sailors' amulet", InterfaceID.Wornitems.SLOT2, false),
+        SAILORS_AMULET("Sailors' amulet", "sailors' amulet", InterfaceID.Wornitems.SLOT2),
         COWBELL_AMULET("Cowbell amulet", "cowbell amulet", InterfaceID.Wornitems.SLOT2, false),
         CHRONICLE("Chronicle", "chronicle", InterfaceID.Wornitems.SLOT5, false),
 

@@ -76,7 +76,8 @@ public final class Boat
         LARRY(ids(), null, ids(NpcID.PENG_LARRY_RELL)),
         MORYTANIA_ROWBOAT(ids(ObjectID.MYQ5_BOAT_VIS, ObjectID.MYQ5_SLEPE_BOAT), "Board", ids()),
         SLEPE_ROWBOAT(ids(), null, ids()),
-        ACHILKA(ids(), null, ids()),
+        ACHILKA(ids(), null, ids(NpcID.TLATI_RIVERBOAT_OWNER_SOUTH, NpcID.TLATI_RIVERBOAT_OWNER_NORTH,
+            NpcID.TLATI_RIVERBOAT_OWNER_WEST)),
         CONCH_ROWBOAT(ids(ObjectID.CONCH_ROWBOAT_NORTH, ObjectID.CONCH_ROWBOAT_EAST, ObjectID.CONCH_ROWBOAT_SOUTH), "Travel", ids());
 
         private final Set<Integer> pickerObjectIds;
@@ -140,13 +141,13 @@ public final class Boat
         PORT_PHASMATYS_FROM_SLEPE(Network.SLEPE_ROWBOAT, texts(), "Travel",
             ids(ObjectID.SLEPE_BOAT_RETURN), ids(),
             TeleportBlockerConfig::boatMorytaniaPortPhasmatys),
-        ACHILKA_TAL_TEKLAN(Network.ACHILKA, texts(), "Tal Teklan",
+        ACHILKA_TAL_TEKLAN(Network.ACHILKA, texts("Tal Teklan."), "Tal Teklan",
             ids(), ids(NpcID.TLATI_RIVERBOAT_OWNER_SOUTH, NpcID.TLATI_RIVERBOAT_OWNER_NORTH),
             TeleportBlockerConfig::boatAchilkaTalTeklan),
-        ACHILKA_GLOOMTHORN_TRAIL(Network.ACHILKA, texts(), "Gloomthorn Trail",
+        ACHILKA_GLOOMTHORN_TRAIL(Network.ACHILKA, texts("Gloomthorn Trail."), "Gloomthorn Trail",
             ids(), ids(NpcID.TLATI_RIVERBOAT_OWNER_SOUTH, NpcID.TLATI_RIVERBOAT_OWNER_WEST),
             TeleportBlockerConfig::boatAchilkaGloomthornTrail),
-        ACHILKA_KASTORI(Network.ACHILKA, texts(), "Kastori",
+        ACHILKA_KASTORI(Network.ACHILKA, texts("Kastori."), "Kastori",
             ids(), ids(NpcID.TLATI_RIVERBOAT_OWNER_WEST, NpcID.TLATI_RIVERBOAT_OWNER_NORTH),
             TeleportBlockerConfig::boatAchilkaKastori),
         CONCH_SUMMER_SHORE(Network.CONCH_ROWBOAT, texts("summer shore", "south"), TeleportBlockerConfig::boatConchSummerShore),

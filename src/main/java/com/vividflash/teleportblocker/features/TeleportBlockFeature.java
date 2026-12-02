@@ -48,27 +48,31 @@ import com.vividflash.teleportblocker.TeleportBlockerConfig;
 import com.vividflash.teleportblocker.TeleportSpell;
 import com.vividflash.teleportblocker.WildernessLever;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.ObjectComposition;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.MenuOptionClicked;
@@ -110,6 +114,17 @@ public class TeleportBlockFeature implements KeyListener
     private static final String CHARTER_CONFIRM_KEY = StripAndLowercase.of(CharterShip.CONFIRM_OPTION);
 
     private static final Item[] ITEMS = Item.values();
+
+    // The pickers a key snapshot line belongs to, each logged at most once per key.
+    private static final int KEY_DIALOGUE = 0;
+    private static final int KEY_SPIRIT_TREE = 1;
+    private static final int KEY_MINECART = 2;
+    private static final int KEY_CHARTER = 3;
+    private static final int KEY_BOAT = 4;
+    private static final int KEY_MUSHTREE = 5;
+    // The client ticks a just loaded picker is waited on for its lines, about a second.
+    private static final int SNAPSHOT_RETRIES = 50;
+    private static final Predicate<String> NOT_EMPTY = text -> !text.isEmpty();
 
     private static final int CANOE_MAP_LUM = WidgetUtil.componentToInterface(InterfaceID.CanoeMapLum.UNIVERSE);
     private static final int CANOE_MAP_DOUGNE = WidgetUtil.componentToInterface(InterfaceID.CanoeMapDougne.UNIVERSE);
@@ -233,12 +248,19 @@ public class TeleportBlockFeature implements KeyListener
     // True when a Mountain Guide around Mount Quidamortem was clicked last, whose chat lines are
     // read until the next click outside a dialogue.
     private boolean mountainGuideChat;
+    // True when the Varlamore Mountain Guide was clicked at the end whose trip leads to a blocked
+    // destination, so Yes under Follow the guide? is blocked until the next click outside a dialogue.
+    private boolean varlamoreGuideChat;
 
     // The variant id of the entry being checked, computed at most once per entry.
     private boolean variantKnown;
     private int entryVariantId;
     // True while the chartering menu is loaded, so its widget is only read then.
     private boolean charterMenuLoaded;
+    // Debug only: [menu] removed entries of this and the previous menu build.
+    private int removedLogCycle = -1;
+    private Set<String> removedThisBuild = new HashSet<>();
+    private Set<String> removedLastBuild = new HashSet<>();
     // The list and group logged as recognised last, so each is logged once per opening.
     private String loggedList;
     private int loggedListGroup;
@@ -248,9 +270,29 @@ public class TeleportBlockFeature implements KeyListener
     private int loggedMushtreeLine = -1;
     private String loggedMushtreeLabel;
 
+    // The key listener runs on the AWT thread, which must not read widgets, so the blocked lines
+    // of the open pickers are read on the client thread into this snapshot whenever a picker
+    // loads or closes or the blocked sets change, and the listener only reads the snapshot.
+    private volatile KeySnapshot keySnapshot = KeySnapshot.EMPTY;
+    // Debug only, AWT thread only: the snapshot whose consumed lines were logged and those lines,
+    // so a key is logged once per picker opening instead of per pressed, typed and repeated event.
+    private KeySnapshot loggedKeySnapshot;
+    private final Set<KeyLine> loggedKeyLines = new HashSet<>();
+    // The picker interfaces open now, which the snapshot is read from. The chartering menu uses
+    // charterMenuLoaded.
+    private boolean chatMenuOpen;
+    private boolean menuOpen;
+    private boolean menuNewOpen;
+    private boolean mushtreeOpen;
+    // The client ticks a just loaded picker has been waited on for its lines.
+    private int snapshotRetries;
+
     public void startUp()
     {
-        log.debug("[state] startUp");
+        if (log.isDebugEnabled())
+        {
+            log.debug("[state] startUp");
+        }
         rebuildBlocked();
         eventBus.register(this);
         keyManager.registerKeyListener(this);
@@ -258,7 +300,10 @@ public class TeleportBlockFeature implements KeyListener
 
     public void shutDown()
     {
-        log.debug("[state] shutDown");
+        if (log.isDebugEnabled())
+        {
+            log.debug("[state] shutDown");
+        }
         keyManager.unregisterKeyListener(this);
         eventBus.unregister(this);
         blockedSpellComponents.clear();
@@ -296,7 +341,13 @@ public class TeleportBlockFeature implements KeyListener
         fossilPicker = false;
         pickerOpened = false;
         mountainGuideChat = false;
+        varlamoreGuideChat = false;
         charterMenuLoaded = false;
+        chatMenuOpen = false;
+        menuOpen = false;
+        menuNewOpen = false;
+        mushtreeOpen = false;
+        keySnapshot = KeySnapshot.EMPTY;
     }
 
     // The config panel posts its changes on the Swing thread, so the rebuild is handed to the
@@ -306,7 +357,11 @@ public class TeleportBlockFeature implements KeyListener
     {
         if ("teleportblocker".equals(event.getGroup()) && !LAST_SEEN_VERSION_KEY.equals(event.getKey()))
         {
-            clientThread.invoke(this::rebuildBlocked);
+            clientThread.invoke(() ->
+            {
+                rebuildBlocked();
+                refreshKeySnapshot();
+            });
         }
     }
 
@@ -323,9 +378,63 @@ public class TeleportBlockFeature implements KeyListener
         {
             if (log.isDebugEnabled())
             {
-                log.debug("[menu] removed option={} target={} type={}", entry.getOption(), entry.getTarget(), entry.getType());
+                logRemovedEntry(entry);
             }
-            client.getMenu().removeMenuEntry(entry);
+            Menu owner = owningMenu(entry);
+            if (owner != null)
+            {
+                owner.removeMenuEntry(entry);
+            }
+        }
+    }
+
+    // The event also fires for a line added to a submenu, which the root menu refuses to remove,
+    // so the menu holding it gets it: the root, else the submenu whose newest line it is. Null when
+    // none is found, and the full pass on MenuOpened filters the submenu instead.
+    private Menu owningMenu(MenuEntry entry)
+    {
+        Menu root = client.getMenu();
+        MenuEntry[] entries = root.getMenuEntries();
+        // Newest first, as another plugin's handler may have appended an entry after it.
+        for (int i = entries.length - 1; i >= 0; i--)
+        {
+            if (entries[i] == entry)
+            {
+                return root;
+            }
+        }
+        for (MenuEntry parent : entries)
+        {
+            Menu sub = parent.getSubMenu();
+            if (sub != null)
+            {
+                MenuEntry[] lines = sub.getMenuEntries();
+                if (lines.length > 0 && lines[lines.length - 1] == entry)
+                {
+                    return sub;
+                }
+            }
+        }
+        return null;
+    }
+
+    // Debug only: the hover menu is rebuilt every client tick, so an entry is logged only when
+    // the previous build did not remove it too.
+    private void logRemovedEntry(MenuEntry entry)
+    {
+        int cycle = client.getGameCycle();
+        if (cycle != removedLogCycle)
+        {
+            removedLogCycle = cycle;
+            Set<String> swap = removedLastBuild;
+            removedLastBuild = removedThisBuild;
+            removedThisBuild = swap;
+            removedThisBuild.clear();
+        }
+        String key = entry.getOption() + '|' + entry.getTarget() + '|' + entry.getType();
+        if (removedThisBuild.add(key) && !removedLastBuild.contains(key))
+        {
+            log.debug("[menu] removed option={} target={} type={}", entry.getOption(), entry.getTarget(), entry.getType());
         }
     }
 
@@ -335,6 +444,27 @@ public class TeleportBlockFeature implements KeyListener
     public void onMenuOpened(MenuOpened event)
     {
         filterMenu();
+        if (log.isDebugEnabled())
+        {
+            logMountainGuideMenu();
+        }
+    }
+
+    private void logMountainGuideMenu()
+    {
+        StringBuilder options = null;
+        for (MenuEntry entry : client.getMenu().getMenuEntries())
+        {
+            if (npcMatches(entry, MountainGuide::isQuidamortemGuide))
+            {
+                options = options == null ? new StringBuilder() : options.append(", ");
+                options.append(plainText(entry.getOption()));
+            }
+        }
+        if (options != null)
+        {
+            log.debug("[transport] mountain guide menu options=[{}]", options);
+        }
     }
 
     private boolean isFiltering()
@@ -579,16 +709,23 @@ public class TeleportBlockFeature implements KeyListener
     // outside a dialogue, and a boat also until its picker closes.
     private void rememberTransport(MenuEntry entry)
     {
-        if (isDialogueAction(entry))
+        // Cancel closes no dialogue, so the chat in progress is still the remembered one.
+        if (isDialogueAction(entry) || entry.getType() == MenuAction.CANCEL)
         {
             return;
         }
 
+        if (log.isDebugEnabled() && (pickerNetwork != null || !talkLegs.isEmpty()))
+        {
+            log.debug("[transport] forgot network={} legs={} on click type={} option={} param1={}",
+                pickerNetwork, talkLegs, entry.getType(), entry.getOption(), entry.getParam1());
+        }
         talkLegs.clear();
         pickerNetwork = null;
         fossilPicker = false;
         pickerOpened = false;
         mountainGuideChat = false;
+        varlamoreGuideChat = false;
 
         MenuAction action = entry.getType();
         if (NPC_OPTIONS.contains(action))
@@ -626,7 +763,19 @@ public class TeleportBlockFeature implements KeyListener
             {
                 if (log.isDebugEnabled())
                 {
-                    log.debug("[transport] mountain guide clicked, chat lines watched");
+                    NPC npc = entry.getNpc();
+                    NPCComposition variant = npc.getTransformedComposition();
+                    log.debug("[transport] mountain guide clicked id={} variant={}, chat lines watched",
+                        npc.getId(), variant == null ? null : variant.getId());
+                }
+            }
+            else if (!blockedMountainGuides.isEmpty() && npcMatches(entry, MountainGuide::isVarlamoreGuide))
+            {
+                varlamoreGuideChat = isFollowBlockedFrom(entry.getNpc());
+                if (log.isDebugEnabled())
+                {
+                    log.debug("[transport] varlamore guide clicked x={}, follow yes blocked={}",
+                        entry.getNpc().getWorldLocation().getX(), varlamoreGuideChat);
                 }
             }
         }
@@ -681,6 +830,117 @@ public class TeleportBlockFeature implements KeyListener
         {
             pickerOpened = true;
         }
+        // A script fills the chat options after the group loads, so the lines
+        // are logged on the first client tick that has them.
+        if (mountainGuideChat && event.getGroupId() == InterfaceID.CHATMENU && log.isDebugEnabled()
+            && !logMountainGuidePickerLines())
+        {
+            clientThread.invokeLater((BooleanSupplier) this::logMountainGuidePickerLines);
+        }
+        if (event.getGroupId() == InterfaceID.CHATMENU && log.isDebugEnabled() && !logChatMenuLines())
+        {
+            clientThread.invokeLater((BooleanSupplier) this::logChatMenuLines);
+        }
+        // Scripts fill a picker's lines after its group loads, so the key snapshot is read on the
+        // client ticks after the load until the open pickers carry their lines.
+        if (setPickerOpen(event.getGroupId(), true) && isKeyBlocking())
+        {
+            snapshotRetries = 0;
+            clientThread.invokeLater((BooleanSupplier) this::refreshLoadedPickers);
+        }
+    }
+
+    // True once the open pickers' lines are in the key snapshot, or after about a second of
+    // client ticks for a picker that never fills.
+    private boolean refreshLoadedPickers()
+    {
+        refreshKeySnapshot();
+        return openPickersFilled() || ++snapshotRetries >= SNAPSHOT_RETRIES;
+    }
+
+    // Marks a picker group open or closed, and returns false for any other group.
+    private boolean setPickerOpen(int groupId, boolean open)
+    {
+        switch (groupId)
+        {
+            case InterfaceID.CHATMENU:
+                chatMenuOpen = open;
+                return true;
+            case InterfaceID.MENU:
+                menuOpen = open;
+                return true;
+            case InterfaceID.MENU_NEW:
+                menuNewOpen = open;
+                return true;
+            case InterfaceID.FOSSIL_MUSHTREES:
+                mushtreeOpen = open;
+                return true;
+            case InterfaceID.CHARTERING_MENU_SIDE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    @Subscribe
+    public void onGameStateChanged(GameStateChanged event)
+    {
+        GameState state = event.getGameState();
+        if (state == GameState.LOGIN_SCREEN || state == GameState.HOPPING)
+        {
+            chatMenuOpen = false;
+            menuOpen = false;
+            menuNewOpen = false;
+            mushtreeOpen = false;
+            charterMenuLoaded = false;
+            keySnapshot = KeySnapshot.EMPTY;
+        }
+    }
+
+    // True once the chat menu lines are logged or the chat is gone.
+    private boolean logChatMenuLines()
+    {
+        Widget options = client.getWidget(InterfaceID.Chatmenu.OPTIONS);
+        if (options == null)
+        {
+            return true;
+        }
+        Widget[] lines = options.getDynamicChildren();
+        if (lines == null || lines.length == 0)
+        {
+            return false;
+        }
+        String[] texts = new String[lines.length];
+        for (int i = 0; i < lines.length; i++)
+        {
+            texts[i] = lines[i] == null ? "" : plainText(lines[i].getText());
+        }
+        log.debug("[dialog] chat menu lines={} rubItem={} network={} legs={}", Arrays.toString(texts),
+            dialogueItem(lineKeys(lines)), pickerNetwork, talkLegs);
+        return true;
+    }
+
+    // True once the Mountain Guide picker lines are logged or the chat is gone,
+    // false while its options are not filled yet.
+    private boolean logMountainGuidePickerLines()
+    {
+        Widget options = client.getWidget(InterfaceID.Chatmenu.OPTIONS);
+        if (!mountainGuideChat || options == null)
+        {
+            return true;
+        }
+        Widget[] lines = options.getDynamicChildren();
+        if (lines == null || lines.length == 0)
+        {
+            return false;
+        }
+        String[] texts = new String[lines.length];
+        for (int i = 0; i < lines.length; i++)
+        {
+            texts[i] = lines[i] == null ? "" : plainText(lines[i].getText());
+        }
+        log.debug("[transport] mountain guide picker lines={}", Arrays.toString(texts));
+        return true;
     }
 
     @Subscribe
@@ -697,6 +957,11 @@ public class TeleportBlockFeature implements KeyListener
             loggedMapButton = null;
             loggedMushtreeLine = -1;
             loggedMushtreeLabel = null;
+        }
+        // The closed picker's lines leave the snapshot before the next key press.
+        if (setPickerOpen(event.getGroupId(), false))
+        {
+            refreshKeySnapshot();
         }
         if (pickerOpened && isPickerGroup(event.getGroupId()))
         {
@@ -726,26 +991,17 @@ public class TeleportBlockFeature implements KeyListener
     // spirit tree, minecart, charter, boat or mushtree picker line, without going through
     // MenuOptionClicked. The pressed key and the typed key arrive as separate
     // events, so consuming one does not suppress the other and both are taken.
+    // Both run on the AWT thread and only read the key snapshot.
     @Override
     public void keyPressed(KeyEvent e)
     {
-        consumeIfBlockedDialogueDigit(e);
-        consumeIfBlockedSpiritTreeKey(e);
-        consumeIfBlockedMinecartKey(e);
-        consumeIfBlockedCharterKey(e);
-        consumeIfBlockedBoatKey(e);
-        consumeIfBlockedMushtreeKey(e);
+        consumeIfBlockedKey(e);
     }
 
     @Override
     public void keyTyped(KeyEvent e)
     {
-        consumeIfBlockedDialogueDigit(e);
-        consumeIfBlockedSpiritTreeKey(e);
-        consumeIfBlockedMinecartKey(e);
-        consumeIfBlockedCharterKey(e);
-        consumeIfBlockedBoatKey(e);
-        consumeIfBlockedMushtreeKey(e);
+        consumeIfBlockedKey(e);
     }
 
     @Override
@@ -753,23 +1009,154 @@ public class TeleportBlockFeature implements KeyListener
     {
     }
 
-    private void consumeIfBlockedDialogueDigit(KeyEvent e)
+    // Consumes a number key that picks a blocked dialogue or mushtree line, and a shortcut key
+    // that picks a blocked list line, from the snapshot alone. Each picker logs its first match.
+    private void consumeIfBlockedKey(KeyEvent e)
     {
-        if (!isDialogueBlocking())
+        KeySnapshot snapshot = keySnapshot;
+        KeyLine[] lines = snapshot.lines;
+        if (lines.length == 0)
         {
             return;
         }
 
         int digit = digitOf(e);
-        if (digit > 0 && ((isDestinationDialogueBlocking() && isBlockedDialogueDigit(digit))
-            || (isTransportDialogueBlocking() && isBlockedTransportDigit(digit))))
+        String digitKey = digit > 0 ? String.valueOf(digit) : null;
+        String label = keyLabel(e);
+        int matched = 0;
+        for (KeyLine line : lines)
         {
-            if (log.isDebugEnabled())
+            boolean byDigit = line.source == KEY_DIALOGUE || line.source == KEY_MUSHTREE;
+            boolean hit = byDigit ? line.key.equals(digitKey) : line.key.equalsIgnoreCase(label);
+            int bit = 1 << line.source;
+            if (!hit || (matched & bit) != 0)
             {
-                log.debug("[key] consumed dialogue digit {}", digit);
+                continue;
+            }
+
+            matched |= bit;
+            if (log.isDebugEnabled() && isFirstKeyLog(snapshot, line))
+            {
+                if (line.source == KEY_DIALOGUE)
+                {
+                    log.debug("[key] consumed dialogue digit {}", digit);
+                }
+                else if (line.source == KEY_MUSHTREE)
+                {
+                    log.debug("[key] consumed mushtree key {} on label {}", digit, line.text);
+                }
+                else
+                {
+                    log.debug("[key] consumed list key {} on line {}", label, line.text);
+                }
             }
             e.consume();
         }
+    }
+
+    // True the first time a line of this snapshot is consumed; the snapshot is replaced when a
+    // picker opens or closes, which starts the log afresh.
+    private boolean isFirstKeyLog(KeySnapshot snapshot, KeyLine line)
+    {
+        if (snapshot != loggedKeySnapshot)
+        {
+            loggedKeySnapshot = snapshot;
+            loggedKeyLines.clear();
+        }
+        return loggedKeyLines.add(line);
+    }
+
+    // True when any picker's keys can be blocked, so its snapshot is worth reading.
+    private boolean isKeyBlocking()
+    {
+        return isDialogueBlocking() || !blockedSpiritTrees.isEmpty() || !blockedMinecartStations.isEmpty()
+            || !blockedCharterPorts.isEmpty() || remembersPicker() || !blockedMushtrees.isEmpty();
+    }
+
+    // Reads the blocked lines of the open pickers, with their shortcut keys, into the snapshot the
+    // key listener reads. Runs on the client thread.
+    private void refreshKeySnapshot()
+    {
+        if (!chatMenuOpen && !menuOpen && !menuNewOpen && !charterMenuLoaded && !mushtreeOpen)
+        {
+            keySnapshot = KeySnapshot.EMPTY;
+            return;
+        }
+
+        List<KeyLine> blocked = new ArrayList<>();
+        if (chatMenuOpen && isDialogueBlocking())
+        {
+            addBlockedDialogueDigits(blocked);
+        }
+        boolean list = menuOpen || menuNewOpen;
+        if (list && !blockedSpiritTrees.isEmpty())
+        {
+            addBlockedListLines(blocked, KEY_SPIRIT_TREE, spiritTreeLines(), this::isBlockedSpiritTreeLine);
+        }
+        if (list && !blockedMinecartStations.isEmpty())
+        {
+            addBlockedListLines(blocked, KEY_MINECART, minecartLines(), this::isBlockedMinecartLine);
+        }
+        if (charterMenuLoaded && !blockedCharterPorts.isEmpty())
+        {
+            addBlockedListLines(blocked, KEY_CHARTER, charterLines(), line -> isBlockedCharterPort(listText(line)));
+        }
+        if (list && remembersPicker())
+        {
+            addBlockedListLines(blocked, KEY_BOAT, boatPickerLines(), line -> isBlockedBoatLine(listText(line)));
+        }
+        if (mushtreeOpen && !blockedMushtrees.isEmpty())
+        {
+            addBlockedMushtreeLines(blocked);
+        }
+        keySnapshot = blocked.isEmpty() ? KeySnapshot.EMPTY : new KeySnapshot(blocked.toArray(new KeyLine[0]));
+    }
+
+    // True when every open picker carries its lines, and a list its title as well.
+    private boolean openPickersFilled()
+    {
+        // The first child is the title, so the chat counts as filled once the line after it has text.
+        if (chatMenuOpen && !hasChatOptionText(client.getWidget(InterfaceID.Chatmenu.OPTIONS)))
+        {
+            return false;
+        }
+        // Teleport Maps hides each picker's root while it builds its map and shows it a tick
+        // later, and no lines are read while the root is hidden.
+        Widget frame = menuOpen ? client.getWidget(InterfaceID.Menu.LJ_LAYER2) : null;
+        if (menuOpen && (frame == null || frame.isHidden()
+            || !hasChildren(client.getWidget(InterfaceID.Menu.LJ_LAYER1))
+            || !hasTitle(frame, NOT_EMPTY)))
+        {
+            return false;
+        }
+        Widget universe = menuNewOpen ? client.getWidget(InterfaceID.MenuNew.UNIVERSE) : null;
+        if (menuNewOpen && (universe == null || universe.isHidden()
+            || !hasChildren(client.getWidget(InterfaceID.MenuNew.TEXT))
+            || !hasTitle(client.getWidget(InterfaceID.MenuNew.TITLE), NOT_EMPTY)))
+        {
+            return false;
+        }
+        if (charterMenuLoaded && !hasChildren(client.getWidget(InterfaceID.CharteringMenuSide.LIST_CONTENT)))
+        {
+            return false;
+        }
+        if (mushtreeOpen)
+        {
+            Widget picker = client.getWidget(InterfaceID.FossilMushtrees.UNIVERSE);
+            if (picker == null || picker.isHidden())
+            {
+                return false;
+            }
+            String label = mushtreeLabel(0);
+            return label != null && !label.isEmpty();
+        }
+        return true;
+    }
+
+    private static boolean hasChildren(Widget widget)
+    {
+        Widget[] children = widget == null ? null : widget.getDynamicChildren();
+        return children != null && children.length > 0;
     }
 
     private boolean isDialogueBlocking()
@@ -810,48 +1197,62 @@ public class TeleportBlockFeature implements KeyListener
         return -1;
     }
 
-    // True when the given 1-based digit currently selects a blocked line of the rat pit or
-    // jewellery dialogue. The dialogue title takes a child slot of its own, so the offset comes
-    // from locating the first child whose text matches a known destination line rather than from a
-    // fixed index.
-    private boolean isBlockedDialogueDigit(int digit)
+    // Adds the digits that pick a blocked line of the open chat options. A rat pit, jewellery or
+    // portal dialogue's title takes a child slot of its own, so its digits count from the first
+    // child whose text matches a known destination line rather than from a fixed index. The charter
+    // confirm dialogue, ship and Mountain Guide chats and boat pickers count only the children that
+    // carry a click option, which leaves the title out.
+    private void addBlockedDialogueDigits(List<KeyLine> out)
     {
         Widget options = client.getWidget(InterfaceID.Chatmenu.OPTIONS);
-        if (options == null)
-        {
-            return false;
-        }
-
-        Widget[] lines = options.getDynamicChildren();
+        Widget[] lines = options == null ? null : options.getDynamicChildren();
         if (lines == null || lines.length == 0)
         {
-            return false;
+            return;
         }
 
-        String[] keys = lineKeys(lines);
-        Item item = dialogueItem(keys);
-        boolean portal = isPortalDialogue(keys);
-        int firstOptionIndex = -1;
-        for (int i = 0; i < keys.length; i++)
+        if (isDestinationDialogueBlocking())
         {
-            if (matchesAnyDialogueLine(item, portal, keys[i]))
+            String[] keys = lineKeys(lines);
+            Item item = dialogueItem(keys);
+            boolean portal = isPortalDialogue(keys);
+            int firstOptionIndex = -1;
+            for (int i = 0; i < keys.length; i++)
             {
-                firstOptionIndex = i;
-                break;
+                if (matchesAnyDialogueLine(item, portal, keys[i]))
+                {
+                    firstOptionIndex = i;
+                    break;
+                }
+            }
+            for (int digit = 1; firstOptionIndex >= 0 && digit <= 9 && firstOptionIndex + digit - 1 < keys.length; digit++)
+            {
+                String key = keys[firstOptionIndex + digit - 1];
+                if (isBlockedDialogueLine(item, portal, key))
+                {
+                    out.add(new KeyLine(KEY_DIALOGUE, String.valueOf(digit), key));
+                }
             }
         }
-        if (firstOptionIndex < 0)
-        {
-            return false;
-        }
 
-        int index = firstOptionIndex + digit - 1;
-        if (index < 0 || index >= keys.length)
+        if (isTransportDialogueBlocking())
         {
-            return false;
+            // The first child is the title, so the digits count the lines after it that carry text.
+            int count = 0;
+            for (int i = 1; i < lines.length && count < 9; i++)
+            {
+                Widget line = lines[i];
+                if (line == null || plainText(line.getText()).isEmpty())
+                {
+                    continue;
+                }
+                count++;
+                if (isBlockedTransportLine(lines, line.getText()))
+                {
+                    out.add(new KeyLine(KEY_DIALOGUE, String.valueOf(count), plainText(line.getText())));
+                }
+            }
         }
-
-        return isBlockedDialogueLine(item, portal, keys[index]);
     }
 
     // The comparison key of each line's text, empty for a missing line.
@@ -1212,29 +1613,10 @@ public class TeleportBlockFeature implements KeyListener
         return plainText(lines[index].getText());
     }
 
-    // Each line prints its own shortcut, 1 to 9 and then letters, so the
-    // pressed key is compared with the shortcut the line prints. A list opened
-    // without shortcuts prints none and no key is taken.
-    private void consumeIfBlockedSpiritTreeKey(KeyEvent e)
+    // Each line prints its own shortcut, 1 to 9 and then letters, so a blocked line is kept with
+    // the shortcut it prints. A list opened without shortcuts prints none and no key is taken.
+    private static void addBlockedListLines(List<KeyLine> out, int source, Widget[] lines, Predicate<String> blocked)
     {
-        if (!blockedSpiritTrees.isEmpty())
-        {
-            consumeIfBlockedListKey(e, this::spiritTreeLines, this::isBlockedSpiritTreeLine);
-        }
-    }
-
-    private void consumeIfBlockedMinecartKey(KeyEvent e)
-    {
-        if (!blockedMinecartStations.isEmpty())
-        {
-            consumeIfBlockedListKey(e, this::minecartLines, this::isBlockedMinecartLine);
-        }
-    }
-
-    private static void consumeIfBlockedListKey(KeyEvent e, Supplier<Widget[]> openLines, Predicate<String> blocked)
-    {
-        String key = keyLabel(e);
-        Widget[] lines = key == null ? null : openLines.get();
         if (lines == null)
         {
             return;
@@ -1248,14 +1630,10 @@ public class TeleportBlockFeature implements KeyListener
             }
 
             String text = plainText(line.getText());
-            if (key.equalsIgnoreCase(listLabel(text)) && blocked.test(text))
+            String label = listLabel(text);
+            if (label != null && blocked.test(text))
             {
-                if (log.isDebugEnabled())
-                {
-                    log.debug("[key] consumed list key {} on line {}", key, text);
-                }
-                e.consume();
-                return;
+                out.add(new KeyLine(source, label, text));
             }
         }
     }
@@ -1995,18 +2373,9 @@ public class TeleportBlockFeature implements KeyListener
         return blockCharterPrevious || isBlockedCharterPort(port);
     }
 
-    // The chartering list prints each line's shortcut the way the spirit tree
-    // list does, with a space before the colon, so its keys are read the same
-    // way.
-    private void consumeIfBlockedCharterKey(KeyEvent e)
-    {
-        if (!blockedCharterPorts.isEmpty())
-        {
-            consumeIfBlockedListKey(e, this::charterLines, line -> isBlockedCharterPort(listText(line)));
-        }
-    }
-
-    // The lines of the chartering list, or null when the chartering menu is not open.
+    // The lines of the chartering list, or null when the chartering menu is not open. The list
+    // prints each line's shortcut the way the spirit tree list does, with a space before the colon,
+    // so its keys are read the same way.
     private Widget[] charterLines()
     {
         Widget list = client.getWidget(InterfaceID.CharteringMenuSide.LIST_CONTENT);
@@ -2113,14 +2482,6 @@ public class TeleportBlockFeature implements KeyListener
         return line != null && isBlockedBoatLine(listText(line));
     }
 
-    private void consumeIfBlockedBoatKey(KeyEvent e)
-    {
-        if (remembersPicker())
-        {
-            consumeIfBlockedListKey(e, this::boatPickerLines, line -> isBlockedBoatLine(listText(line)));
-        }
-    }
-
     // The lines of the shared list interface while the remembered boat's picker may be on it, or
     // null.
     private Widget[] boatPickerLines()
@@ -2196,29 +2557,21 @@ public class TeleportBlockFeature implements KeyListener
     }
 
     // The picker takes 1 to 4 for its four lines, top to bottom.
-    private void consumeIfBlockedMushtreeKey(KeyEvent e)
+    private void addBlockedMushtreeLines(List<KeyLine> out)
     {
-        if (blockedMushtrees.isEmpty())
-        {
-            return;
-        }
-
-        int digit = digitOf(e);
-        Widget picker = digit > 0 && digit <= Mushtree.lineCount()
-            ? client.getWidget(InterfaceID.FossilMushtrees.UNIVERSE) : null;
+        Widget picker = client.getWidget(InterfaceID.FossilMushtrees.UNIVERSE);
         if (picker == null || picker.isHidden())
         {
             return;
         }
 
-        String label = mushtreeLabel(digit - 1);
-        if (isBlockedMushtreeLabel(label))
+        for (int line = 0; line < Mushtree.lineCount() && line < 9; line++)
         {
-            if (log.isDebugEnabled())
+            String label = mushtreeLabel(line);
+            if (isBlockedMushtreeLabel(label))
             {
-                log.debug("[key] consumed mushtree key {} on label {}", digit, label);
+                out.add(new KeyLine(KEY_MUSHTREE, String.valueOf(line + 1), label));
             }
-            e.consume();
         }
     }
 
@@ -2247,50 +2600,10 @@ public class TeleportBlockFeature implements KeyListener
         return false;
     }
 
-    // True when the given 1-based digit currently picks a blocked line of the charter confirm
-    // dialogue, of a ship NPC's chat or of a boat picker. The option lines are the children that
-    // carry a click option, which leaves the title out.
-    private boolean isBlockedTransportDigit(int digit)
+    private static boolean hasChatOptionText(Widget options)
     {
-        Widget options = client.getWidget(InterfaceID.Chatmenu.OPTIONS);
-        if (options == null)
-        {
-            return false;
-        }
-
-        Widget[] lines = options.getDynamicChildren();
-        if (lines == null)
-        {
-            return false;
-        }
-
-        int count = 0;
-        for (Widget line : lines)
-        {
-            if (line != null && hasOption(line) && ++count == digit)
-            {
-                return isBlockedTransportLine(lines, line.getText());
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasOption(Widget widget)
-    {
-        String[] actions = widget.getActions();
-        if (actions == null)
-        {
-            return false;
-        }
-
-        for (String action : actions)
-        {
-            if (action != null && !action.isEmpty())
-            {
-                return true;
-            }
-        }
-        return false;
+        Widget[] lines = options == null ? null : options.getDynamicChildren();
+        return lines != null && lines.length > 1 && lines[1] != null && !plainText(lines[1].getText()).isEmpty();
     }
 
     // True when the text is a blocked line of the charter confirm dialogue, of a ship NPC's chat,
@@ -2303,7 +2616,15 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
         return isBlockedCharterConfirm(lines, line) || isBlockedShipLine(line) || isBlockedBoatLine(line)
-            || isBlockedMountainGuideLine(line);
+            || isBlockedMountainGuideLine(line) || isBlockedVarlamoreGuideYes(lines, line);
+    }
+
+    // Talk-to on the Varlamore guide reaches the trip through Yes under Follow the guide?,
+    // so that line is blocked when Follow is removed at the clicked end.
+    private boolean isBlockedVarlamoreGuideYes(Widget[] lines, String line)
+    {
+        return varlamoreGuideChat && lines.length > 0 && lines[0] != null
+            && MountainGuide.isFollowYes(plainText(lines[0].getText()), line);
     }
 
     // The confirm dialogue names the port in its title, so Okay is blocked
@@ -2356,7 +2677,13 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        int x = entry.getNpc().getWorldLocation().getX();
+        return isFollowBlockedFrom(entry.getNpc());
+    }
+
+    // True when the Varlamore guide's trip from the guide's end leads to a blocked destination.
+    private boolean isFollowBlockedFrom(NPC npc)
+    {
+        int x = npc.getWorldLocation().getX();
         for (MountainGuide.Destination destination : blockedMountainGuides)
         {
             if (destination.followsFrom(x))
@@ -2686,6 +3013,34 @@ public class TeleportBlockFeature implements KeyListener
                 blockQuetzalPrevious, blockedMinecartStations.size(), blockedCharterPorts.size(), blockCharterPrevious,
                 blockedShipLegs.size(), blockedBoats.size(), blockedFossilIsland.size(), blockedMushtrees.size(), blockedMountainGuides.size(),
                 blockedFairyRings.size(), blockFairyRingPrevious);
+        }
+    }
+
+    // A blocked picker line: the picker, the key that picks it and the line's text for the log.
+    private static final class KeyLine
+    {
+        private final int source;
+        private final String key;
+        private final String text;
+
+        private KeyLine(int source, String key, String text)
+        {
+            this.source = source;
+            this.key = key;
+            this.text = text;
+        }
+    }
+
+    // The blocked lines of the open pickers, replaced as a whole and never changed.
+    private static final class KeySnapshot
+    {
+        private static final KeySnapshot EMPTY = new KeySnapshot(new KeyLine[0]);
+
+        private final KeyLine[] lines;
+
+        private KeySnapshot(KeyLine[] lines)
+        {
+            this.lines = lines;
         }
     }
 }
