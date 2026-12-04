@@ -2428,7 +2428,7 @@ public class TeleportBlockFeature implements KeyListener
         return false;
     }
 
-    // Larry's boat, the Slepe rowboat and Achilka offer each destination as a
+    // Larry's boat, the Morytania Rowboat, Andras and Achilka offer each destination as a
     // click option of its own, so the option is removed from the boats and NPCs that carry it.
     private boolean isBlockedBoat(MenuEntry entry)
     {

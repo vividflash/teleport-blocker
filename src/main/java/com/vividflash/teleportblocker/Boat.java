@@ -74,8 +74,13 @@ public final class Boat
     {
         BOATY(ids(ObjectID.AERIAL_FISHING_BOAT), "Board", ids()),
         LARRY(ids(), null, ids(NpcID.PENG_LARRY_RELL)),
-        MORYTANIA_ROWBOAT(ids(ObjectID.MYQ5_BOAT_VIS, ObjectID.MYQ5_SLEPE_BOAT), "Board", ids()),
-        SLEPE_ROWBOAT(ids(), null, ids()),
+        // Ids read in game per dock: Burgh de Rott SANG_BOAT_WATER_MULTILOC, Meiyerditch
+        // SANG_BOAT_EDGE_JUMP, Icyene Graveyard IG_BOAT, Slepe MYQ5_SLEPE_BOAT.
+        MORYTANIA_ROWBOAT(ids(ObjectID.MYQ5_BOAT_VIS, ObjectID.MYQ5_SLEPE_BOAT, ObjectID.SANG_BOAT_WATER_MULTILOC,
+            ObjectID.SANG_BOAT_EDGE_JUMP, ObjectID.IG_BOAT), "Board", ids()),
+        // Andras at Port Phasmatys and at Slepe; both say Yes please., so each has its own network.
+        SLEPE_ROWBOAT(ids(), null, ids(NpcID.SLEPE_BOATMAN)),
+        SLEPE_RETURN_ROWBOAT(ids(), null, ids(NpcID.SLEPE_BOATMAN_RETURN)),
         ACHILKA(ids(), null, ids(NpcID.TLATI_RIVERBOAT_OWNER_SOUTH, NpcID.TLATI_RIVERBOAT_OWNER_NORTH,
             NpcID.TLATI_RIVERBOAT_OWNER_WEST)),
         CONCH_ROWBOAT(ids(ObjectID.CONCH_ROWBOAT_NORTH, ObjectID.CONCH_ROWBOAT_EAST, ObjectID.CONCH_ROWBOAT_SOUTH), "Travel", ids());
@@ -135,11 +140,12 @@ public final class Boat
         MORYTANIA_MEIYERDITCH(Network.MORYTANIA_ROWBOAT, texts("meiyerditch"), TeleportBlockerConfig::boatMorytaniaMeiyerditch),
         MORYTANIA_ICYENE_GRAVEYARD(Network.MORYTANIA_ROWBOAT, texts("icyene graveyard", "icyene", "graveyard"), TeleportBlockerConfig::boatMorytaniaIcyeneGraveyard),
         MORYTANIA_SLEPE(Network.MORYTANIA_ROWBOAT, texts("slepe"), TeleportBlockerConfig::boatMorytaniaSlepe),
-        SLEPE_FROM_PORT_PHASMATYS(Network.SLEPE_ROWBOAT, texts(), "Travel",
-            ids(ObjectID.SLEPE_BOAT), ids(),
+        // Andras carries Travel at both ends, and his Talk-to ends in Yes please.
+        SLEPE_FROM_PORT_PHASMATYS(Network.SLEPE_ROWBOAT, texts("Yes please."), "Travel",
+            ids(ObjectID.SLEPE_BOAT), ids(NpcID.SLEPE_BOATMAN),
             TeleportBlockerConfig::boatMorytaniaSlepe),
-        PORT_PHASMATYS_FROM_SLEPE(Network.SLEPE_ROWBOAT, texts(), "Travel",
-            ids(ObjectID.SLEPE_BOAT_RETURN), ids(),
+        PORT_PHASMATYS_FROM_SLEPE(Network.SLEPE_RETURN_ROWBOAT, texts("Yes please."), "Travel",
+            ids(ObjectID.SLEPE_BOAT_RETURN), ids(NpcID.SLEPE_BOATMAN_RETURN),
             TeleportBlockerConfig::boatMorytaniaPortPhasmatys),
         ACHILKA_TAL_TEKLAN(Network.ACHILKA, texts("Tal Teklan."), "Tal Teklan",
             ids(), ids(NpcID.TLATI_RIVERBOAT_OWNER_SOUTH, NpcID.TLATI_RIVERBOAT_OWNER_NORTH),
