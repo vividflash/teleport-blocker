@@ -52,8 +52,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -129,9 +131,12 @@ public class TeleportBlockFeature implements KeyListener
     private static final int CANOE_MAP_LUM = WidgetUtil.componentToInterface(InterfaceID.CanoeMapLum.UNIVERSE);
     private static final int CANOE_MAP_DOUGNE = WidgetUtil.componentToInterface(InterfaceID.CanoeMapDougne.UNIVERSE);
     private static final int GLIDER_MAP = WidgetUtil.componentToInterface(InterfaceID.Glidermap.GRANDTREE_BUTTON);
+    private static final int SPELLBOOK = WidgetUtil.componentToInterface(InterfaceID.MagicSpellbook.UNIVERSE);
+    private static final int MINIGAMES = WidgetUtil.componentToInterface(InterfaceID.Minigames.MINIGAME_1);
 
     // Line breaks are dropped by removeTags, so they are converted first.
     private static final Pattern BREAK_TAG = Pattern.compile("(?i)<br\\s*/?>");
+    private static final Pattern LINE_BREAK = Pattern.compile("(?i)<br\\s*/?>|[\\r\\n]");
 
     private static final Set<Integer> MINIGAME_ROWS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
         InterfaceID.Minigames.MINIGAME_1,
@@ -164,16 +169,6 @@ public class TeleportBlockFeature implements KeyListener
         MenuAction.GAME_OBJECT_FOURTH_OPTION,
         MenuAction.GAME_OBJECT_FIFTH_OPTION);
 
-    // The fairy ring objects whose menu carries Zanaris, Last and Favourites.
-    private static final Set<Integer> FAIRY_RING_OBJECTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-        ObjectID.FAIRYRING_MINORHUB,
-        ObjectID.FAIRYRING_HOMEHUB)));
-
-    // The objects that show a checked object as a variant, so only their definition is read.
-    private static final Set<Integer> VARIANT_BASE_OBJECTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-        WildernessLever.Destination.VARIANT_BASE_OBJECT_ID,
-        Boat.VARIANT_BASE_OBJECT_ID,
-        FossilIsland.VARIANT_BASE_OBJECT_ID)));
     private static final Pattern FAIRY_RING_CODE = Pattern.compile("(?<![A-Za-z])\\(?([A-D][IJKL][PQRS])\\)?$");
     private static final String FAIRY_RING_ZANARIS = "Zanaris";
     private static final String FAIRY_RING_LAST = "Last: ";
@@ -228,33 +223,26 @@ public class TeleportBlockFeature implements KeyListener
     private final Set<MountainGuide.Destination> blockedMountainGuides = EnumSet.noneOf(MountainGuide.Destination.class);
     private final Set<FairyRing> blockedFairyRings = EnumSet.noneOf(FairyRing.class);
     private boolean blockFairyRingPrevious;
-    // Derived from the sets above on every rebuild: the equipment slots a blocked item teleport sits
-    // on, the boats with a blocked destination, whether a blocked boat trip is a click option, and
-    // whether anything is blocked at all.
+    // True with Checked Means on Allow, where a checked Previous Destination allows the option
+    // whatever place it names.
+    private boolean allowMode;
+    // Derived from the sets above on every rebuild: the blocked item teleports by option key, the
+    // equipment slots a blocked item teleport sits on, the boats with a blocked destination, whether
+    // a blocked boat trip is a click option, and whether anything is blocked at all.
+    private final Map<String, List<ItemTeleport>> blockedTeleportsByOption = new HashMap<>();
     private int[] blockedWornComponents = new int[0];
     private final Set<Boat.Network> blockedBoatNetworks = EnumSet.noneOf(Boat.Network.class);
     private boolean blockBoatOptions;
     private boolean filtering;
 
-    // The legs of the ship NPC clicked last, whose chat lines are read until the next click outside
-    // a dialogue.
-    private final Set<Ship.Leg> talkLegs = EnumSet.noneOf(Ship.Leg.class);
-    // The boat whose picker or chat was opened last, or null.
-    private Boat.Network pickerNetwork;
-    // True when a Fossil Island rowboat's picker was opened last.
-    private boolean fossilPicker;
-    // True once the remembered boat's picker has opened, so its closing forgets the boat.
-    private boolean pickerOpened;
-    // True when a Mountain Guide around Mount Quidamortem was clicked last, whose chat lines are
-    // read until the next click outside a dialogue.
-    private boolean mountainGuideChat;
-    // True when the Varlamore Mountain Guide was clicked at the end whose trip leads to a blocked
-    // destination, so Yes under Follow the guide? is blocked until the next click outside a dialogue.
-    private boolean varlamoreGuideChat;
+    // The boat, ship NPC or guide clicked last.
+    private final RememberedTransport remembered = new RememberedTransport();
 
     // The variant id of the entry being checked, computed at most once per entry.
     private boolean variantKnown;
     private int entryVariantId;
+    // The plain option text of the entry being checked, or null until a matcher needs it.
+    private String entryOption;
     // True while the chartering menu is loaded, so its widget is only read then.
     private boolean charterMenuLoaded;
     // Debug only: [menu] removed entries of this and the previous menu build.
@@ -332,16 +320,13 @@ public class TeleportBlockFeature implements KeyListener
         blockedMountainGuides.clear();
         blockedFairyRings.clear();
         blockFairyRingPrevious = false;
+        allowMode = false;
+        blockedTeleportsByOption.clear();
         blockedWornComponents = new int[0];
         blockedBoatNetworks.clear();
         blockBoatOptions = false;
         filtering = false;
-        talkLegs.clear();
-        pickerNetwork = null;
-        fossilPicker = false;
-        pickerOpened = false;
-        mountainGuideChat = false;
-        varlamoreGuideChat = false;
+        remembered.reset();
         charterMenuLoaded = false;
         chatMenuOpen = false;
         menuOpen = false;
@@ -537,7 +522,9 @@ public class TeleportBlockFeature implements KeyListener
     private boolean isBlocked(MenuEntry entry)
     {
         variantKnown = false;
+        entryOption = null;
         return isBlockedSpell(entry) || isBlockedMinigame(entry) || isBlockedItemTeleport(entry)
+            || isBlockedMountedGlory(entry)
             || isBlockedCanoe(entry) || isBlockedEntryPortal(entry) || isBlockedLeverEntry(entry)
             || isBlockedLeverDestination(entry) || isBlockedSpiritTree(entry)
             || isBlockedSpiritTreePrevious(entry) || isBlockedGlider(entry) || isBlockedGliderPrevious(entry)
@@ -556,6 +543,16 @@ public class TeleportBlockFeature implements KeyListener
             variantKnown = true;
         }
         return entryVariantId;
+    }
+
+    // Only for the matchers that isBlocked alone calls, as only isBlocked resets it.
+    private String entryOption(MenuEntry entry)
+    {
+        if (entryOption == null)
+        {
+            entryOption = plainText(entry.getOption());
+        }
+        return entryOption;
     }
 
     // The Favourites rows sit on a submenu of the ring's Favourites option.
@@ -651,10 +648,21 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        String key = keyOf(option);
-        for (ItemTeleport teleport : blockedItemTeleports)
+        return isBlockedTeleportOf(parent, keyOf(option));
+    }
+
+    // True when the option key names a blocked destination of the item.
+    private boolean isBlockedTeleportOf(Item item, String key)
+    {
+        List<ItemTeleport> named = blockedTeleportsByOption.get(key);
+        if (named == null)
         {
-            if (teleport.getItem() == parent && teleport.matchesOptionKey(key))
+            return false;
+        }
+
+        for (ItemTeleport teleport : named)
+        {
+            if (teleport.getItem() == item)
             {
                 return true;
             }
@@ -689,10 +697,15 @@ public class TeleportBlockFeature implements KeyListener
             }
             event.consume();
         }
+        // A click that does nothing, also one another plugin consumed, keeps the
+        // remembered transport for the open chat.
+        if (event.isConsumed())
+        {
+            return;
+        }
         // Menu Entry Swapper copies a submenu line to the top after the menu is
-        // filtered, so a left-click on a blocked entry is stopped here. A click
-        // that does nothing keeps the remembered transport for the open chat.
-        if (!event.isConsumed() && isFiltering() && isBlocked(event.getMenuEntry()))
+        // filtered, so a left-click on a blocked entry is stopped here.
+        if (isFiltering() && isBlocked(event.getMenuEntry()))
         {
             if (log.isDebugEnabled())
             {
@@ -715,17 +728,12 @@ public class TeleportBlockFeature implements KeyListener
             return;
         }
 
-        if (log.isDebugEnabled() && (pickerNetwork != null || !talkLegs.isEmpty()))
+        if (log.isDebugEnabled() && (remembered.pickerNetwork != null || !remembered.talkLegs.isEmpty()))
         {
             log.debug("[transport] forgot network={} legs={} on click type={} option={} param1={}",
-                pickerNetwork, talkLegs, entry.getType(), entry.getOption(), entry.getParam1());
+                remembered.pickerNetwork, remembered.talkLegs, entry.getType(), entry.getOption(), entry.getParam1());
         }
-        talkLegs.clear();
-        pickerNetwork = null;
-        fossilPicker = false;
-        pickerOpened = false;
-        mountainGuideChat = false;
-        varlamoreGuideChat = false;
+        remembered.reset();
 
         MenuAction action = entry.getType();
         if (NPC_OPTIONS.contains(action))
@@ -740,7 +748,7 @@ public class TeleportBlockFeature implements KeyListener
                         {
                             log.debug("[transport] ship npc clicked, remembered leg={}", leg);
                         }
-                        talkLegs.add(leg);
+                        remembered.talkLegs.add(leg);
                     }
                 }
             }
@@ -754,12 +762,12 @@ public class TeleportBlockFeature implements KeyListener
                         {
                             log.debug("[transport] boat npc clicked, remembered network={}", network);
                         }
-                        pickerNetwork = network;
+                        remembered.pickerNetwork = network;
                     }
                 }
             }
-            mountainGuideChat = !blockedMountainGuides.isEmpty() && npcMatches(entry, MountainGuide::isQuidamortemGuide);
-            if (mountainGuideChat)
+            remembered.mountainGuideChat = !blockedMountainGuides.isEmpty() && npcMatches(entry, MountainGuide::isQuidamortemGuide);
+            if (remembered.mountainGuideChat)
             {
                 if (log.isDebugEnabled())
                 {
@@ -771,11 +779,11 @@ public class TeleportBlockFeature implements KeyListener
             }
             else if (!blockedMountainGuides.isEmpty() && npcMatches(entry, MountainGuide::isVarlamoreGuide))
             {
-                varlamoreGuideChat = isFollowBlockedFrom(entry.getNpc());
+                remembered.varlamoreGuideChat = isFollowBlockedFrom(entry.getNpc());
                 if (log.isDebugEnabled())
                 {
                     log.debug("[transport] varlamore guide clicked x={}, follow yes blocked={}",
-                        entry.getNpc().getWorldLocation().getX(), varlamoreGuideChat);
+                        entry.getNpc().getWorldLocation().getX(), remembered.varlamoreGuideChat);
                 }
             }
         }
@@ -792,11 +800,11 @@ public class TeleportBlockFeature implements KeyListener
                     {
                         log.debug("[transport] boat object clicked, remembered network={} option={}", network, option);
                     }
-                    pickerNetwork = network;
+                    remembered.pickerNetwork = network;
                 }
             }
-            fossilPicker = FossilIsland.opensPicker(objectId, option) || FossilIsland.opensPicker(variantId, option);
-            if (fossilPicker)
+            remembered.fossilPicker = FossilIsland.opensPicker(objectId, option) || FossilIsland.opensPicker(variantId, option);
+            if (remembered.fossilPicker)
             {
                 if (log.isDebugEnabled())
                 {
@@ -828,11 +836,11 @@ public class TeleportBlockFeature implements KeyListener
         }
         if (remembersPicker() && isPickerGroup(event.getGroupId()))
         {
-            pickerOpened = true;
+            remembered.pickerOpened = true;
         }
         // A script fills the chat options after the group loads, so the lines
         // are logged on the first client tick that has them.
-        if (mountainGuideChat && event.getGroupId() == InterfaceID.CHATMENU && log.isDebugEnabled()
+        if (remembered.mountainGuideChat && event.getGroupId() == InterfaceID.CHATMENU && log.isDebugEnabled()
             && !logMountainGuidePickerLines())
         {
             clientThread.invokeLater((BooleanSupplier) this::logMountainGuidePickerLines);
@@ -916,7 +924,7 @@ public class TeleportBlockFeature implements KeyListener
             texts[i] = lines[i] == null ? "" : plainText(lines[i].getText());
         }
         log.debug("[dialog] chat menu lines={} rubItem={} network={} legs={}", Arrays.toString(texts),
-            dialogueItem(lineKeys(lines)), pickerNetwork, talkLegs);
+            dialogueItem(lineKeys(lines)), remembered.pickerNetwork, remembered.talkLegs);
         return true;
     }
 
@@ -925,7 +933,7 @@ public class TeleportBlockFeature implements KeyListener
     private boolean logMountainGuidePickerLines()
     {
         Widget options = client.getWidget(InterfaceID.Chatmenu.OPTIONS);
-        if (!mountainGuideChat || options == null)
+        if (!remembered.mountainGuideChat || options == null)
         {
             return true;
         }
@@ -963,23 +971,21 @@ public class TeleportBlockFeature implements KeyListener
         {
             refreshKeySnapshot();
         }
-        if (pickerOpened && isPickerGroup(event.getGroupId()))
+        if (remembered.pickerOpened && isPickerGroup(event.getGroupId()))
         {
             if (log.isDebugEnabled())
             {
                 log.debug("[picker] closed, remembered boat forgotten");
             }
-            pickerNetwork = null;
-            fossilPicker = false;
-            pickerOpened = false;
+            remembered.resetPicker();
         }
     }
 
     // True when the boat clicked last opens a picker, which may be on the shared list interface.
     private boolean remembersPicker()
     {
-        Boat.Network network = pickerNetwork;
-        return fossilPicker || (network != null && network.hasPicker());
+        Boat.Network network = remembered.pickerNetwork;
+        return remembered.fossilPicker || (network != null && network.hasPicker());
     }
 
     private static boolean isPickerGroup(int groupId)
@@ -1387,14 +1393,7 @@ public class TeleportBlockFeature implements KeyListener
                 }
             }
         }
-        for (ItemTeleport teleport : blockedItemTeleports)
-        {
-            if (teleport.getItem() == item && teleport.matchesOptionKey(key))
-            {
-                return true;
-            }
-        }
-        return false;
+        return isBlockedTeleportOf(item, key);
     }
 
     private static boolean matchesKey(String key, String line)
@@ -1437,10 +1436,12 @@ public class TeleportBlockFeature implements KeyListener
         return ring != null && blockedFairyRings.contains(ring);
     }
 
+    // True for a click option on a fairy ring object whose menu carries Zanaris, Last and Favourites.
     private static boolean isFairyRingObject(MenuEntry entry)
     {
-        return OBJECT_OPTIONS.contains(entry.getType())
-            && FAIRY_RING_OBJECTS.contains(entry.getIdentifier() & 0xFFFF);
+        int objectId = entry.getIdentifier() & 0xFFFF;
+        return (objectId == ObjectID.FAIRYRING_MINORHUB || objectId == ObjectID.FAIRYRING_HOMEHUB)
+            && OBJECT_OPTIONS.contains(entry.getType());
     }
 
     // The text before the code is a name the player chose, so only the
@@ -1466,13 +1467,13 @@ public class TeleportBlockFeature implements KeyListener
             return blockedFairyRings.contains(FairyRing.BKS);
         }
 
-        FairyRing ring = fairyRingOf(option);
         // Only the ring's own Last option, not a favourite labelled that way.
-        if (blockFairyRingPrevious && option.startsWith(FAIRY_RING_LAST)
+        if ((blockFairyRingPrevious || allowMode) && option.startsWith(FAIRY_RING_LAST)
             && entry.getIdentifier() <= 0xFFFF)
         {
-            return true;
+            return blockFairyRingPrevious;
         }
+        FairyRing ring = fairyRingOf(option);
         return ring != null && blockedFairyRings.contains(ring);
     }
 
@@ -1481,12 +1482,19 @@ public class TeleportBlockFeature implements KeyListener
     // Toggle-location), so matching CC_OP alone would leave them clickable.
     private boolean isBlockedSpell(MenuEntry entry)
     {
+        if (blockedSpellComponents.isEmpty())
+        {
+            return false;
+        }
+
         MenuAction action = entry.getType();
         if (action != MenuAction.CC_OP && action != MenuAction.CC_OP_LOW_PRIORITY)
         {
             return false;
         }
-        return blockedSpellComponents.contains(entry.getParam1());
+
+        int component = entry.getParam1();
+        return WidgetUtil.componentToInterface(component) == SPELLBOOK && blockedSpellComponents.contains(component);
     }
 
     // The canoe map carries its Travel to option on the destination frame
@@ -1512,7 +1520,7 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        String option = StripAndLowercase.of(plainText(entry.getOption()));
+        String option = StripAndLowercase.of(entryOption(entry));
         if (option.isEmpty())
         {
             return false;
@@ -1799,7 +1807,7 @@ public class TeleportBlockFeature implements KeyListener
     // Last-destination travels straight to the tree used last. Its entry reads
     // either Last-destination or the name of that tree. Previous Destination
     // removes it whatever it points at; a named tree is also removed by that
-    // tree's own toggle.
+    // tree's own toggle in Block mode.
     // The object's name is checked so the same option elsewhere is left alone.
     private boolean isBlockedSpiritTreePrevious(MenuEntry entry)
     {
@@ -1808,7 +1816,7 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        String option = plainText(entry.getOption());
+        String option = entryOption(entry);
         boolean blocked;
         if (matchesKey(SPIRIT_TREE_PREVIOUS_KEY, option))
         {
@@ -1817,7 +1825,7 @@ public class TeleportBlockFeature implements KeyListener
         else
         {
             SpiritTree.Destination named = SpiritTree.Destination.forOption(option);
-            blocked = named != null && (blockSpiritTreePrevious || blockedSpiritTrees.contains(named));
+            blocked = named != null && (blockSpiritTreePrevious || (!allowMode && blockedSpiritTrees.contains(named)));
         }
         if (!blocked)
         {
@@ -1837,7 +1845,8 @@ public class TeleportBlockFeature implements KeyListener
     // Only the known base ids are looked up.
     private int variantId(int objectId)
     {
-        if (!VARIANT_BASE_OBJECTS.contains(objectId))
+        if (objectId != WildernessLever.Destination.VARIANT_BASE_OBJECT_ID && objectId != Boat.VARIANT_BASE_OBJECT_ID
+            && objectId != FossilIsland.VARIANT_BASE_OBJECT_ID)
         {
             return objectId;
         }
@@ -1880,9 +1889,9 @@ public class TeleportBlockFeature implements KeyListener
 
     // "Glider-to <place>" flies straight to the pilot's last destination.
     // Previous Destination removes it whatever it points at; a named place is
-    // also removed by that place's own toggle. The bare Glider option opens
-    // the map and stays. The pilot's name is checked so the same option
-    // elsewhere is left alone.
+    // also removed by that place's own toggle in Block mode. The bare Glider
+    // option opens the map and stays. The pilot's name is checked so the same
+    // option elsewhere is left alone.
     private boolean isBlockedGliderPrevious(MenuEntry entry)
     {
         if ((!blockGliderPrevious && blockedGliders.isEmpty()) || !NPC_OPTIONS.contains(entry.getType()))
@@ -1890,14 +1899,14 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        String option = plainText(entry.getOption());
+        String option = entryOption(entry);
         if (!option.startsWith(GnomeGlider.PREVIOUS_PREFIX))
         {
             return false;
         }
 
         GnomeGlider.Destination named = GnomeGlider.Destination.forPlace(option.substring(GnomeGlider.PREVIOUS_PREFIX.length()));
-        boolean blocked = blockGliderPrevious || (named != null && blockedGliders.contains(named));
+        boolean blocked = blockGliderPrevious || (!allowMode && named != null && blockedGliders.contains(named));
         return blocked && GnomeGlider.isPilot(plainText(entry.getTarget()));
     }
 
@@ -1912,7 +1921,7 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        QuetzalTransport.Destination destination = QuetzalTransport.Destination.forOption(plainText(entry.getOption()));
+        QuetzalTransport.Destination destination = QuetzalTransport.Destination.forOption(entryOption(entry));
         return destination != null && blockedQuetzalDestinations.contains(destination);
     }
 
@@ -1956,7 +1965,7 @@ public class TeleportBlockFeature implements KeyListener
     // network quetzal and from a whistle. Its entry reads either
     // Last-destination or the name of that site. Previous Destination removes
     // it whatever it points at; a named site is also removed by that site's
-    // own toggle.
+    // own toggle in Block mode.
     private boolean isBlockedQuetzalPrevious(MenuEntry entry)
     {
         if (!blockQuetzalPrevious && blockedQuetzalDestinations.isEmpty())
@@ -1964,35 +1973,22 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        // Only a quetzal or a whistle carries it, so other entry types skip the text.
-        MenuAction action = entry.getType();
-        boolean onNpc = NPC_OPTIONS.contains(action);
-        if (!onNpc && action != MenuAction.CC_OP && action != MenuAction.CC_OP_LOW_PRIORITY)
+        // Only a quetzal or a whistle carries it, so other entries skip the text.
+        boolean carriesIt = NPC_OPTIONS.contains(entry.getType())
+            ? npcMatches(entry, QuetzalTransport::isNetworkQuetzal)
+            : isWhistleOption(entry);
+        if (!carriesIt)
         {
             return false;
         }
 
-        String option = plainText(entry.getOption());
-        boolean blocked;
+        String option = entryOption(entry);
         if (matchesKey(QUETZAL_PREVIOUS_KEY, option))
         {
-            blocked = blockQuetzalPrevious;
+            return blockQuetzalPrevious;
         }
-        else
-        {
-            QuetzalTransport.Destination named = QuetzalTransport.Destination.forOption(option);
-            blocked = named != null && (blockQuetzalPrevious || blockedQuetzalDestinations.contains(named));
-        }
-        if (!blocked)
-        {
-            return false;
-        }
-
-        if (onNpc)
-        {
-            return npcMatches(entry, QuetzalTransport::isNetworkQuetzal);
-        }
-        return isWhistleOption(entry);
+        QuetzalTransport.Destination named = QuetzalTransport.Destination.forOption(option);
+        return named != null && (blockQuetzalPrevious || (!allowMode && blockedQuetzalDestinations.contains(named)));
     }
 
     // A whistle set to fly straight to the Hunter Guild does so from Signal
@@ -2002,7 +1998,7 @@ public class TeleportBlockFeature implements KeyListener
     {
         if (!blockedQuetzalDestinations.contains(QuetzalTransport.Destination.HUNTER_GUILD)
             || !isWhistleOption(entry)
-            || !matchesKey(QUETZAL_SIGNAL_KEY, plainText(entry.getOption())))
+            || !matchesKey(QUETZAL_SIGNAL_KEY, entryOption(entry)))
         {
             return false;
         }
@@ -2096,7 +2092,7 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        String option = keyOf(entry.getOption());
+        String option = StripAndLowercase.of(entryOption(entry));
         if (option.isEmpty())
         {
             return false;
@@ -2126,13 +2122,12 @@ public class TeleportBlockFeature implements KeyListener
         }
 
         int component = entry.getParam1();
-        if (!MINIGAME_ROWS.contains(component))
+        if (WidgetUtil.componentToInterface(component) != MINIGAMES || !MINIGAME_ROWS.contains(component))
         {
             return false;
         }
 
-        String option = entry.getOption();
-        if (option == null || !SELECT_OPTION.equalsIgnoreCase(Text.removeTags(option).trim()))
+        if (!SELECT_OPTION.equalsIgnoreCase(entryOption(entry)))
         {
             return false;
         }
@@ -2157,24 +2152,28 @@ public class TeleportBlockFeature implements KeyListener
             return name;
         }
 
-        Widget[][] childArrays = {row.getStaticChildren(), row.getDynamicChildren(), row.getNestedChildren()};
-        for (Widget[] children : childArrays)
+        name = childName(row.getStaticChildren());
+        if (name == null)
         {
-            if (children == null)
+            name = childName(row.getDynamicChildren());
+        }
+        return name != null ? name : childName(row.getNestedChildren());
+    }
+
+    // The first line of the first child that carries text, or null when none does.
+    private static String childName(Widget[] children)
+    {
+        if (children == null)
+        {
+            return null;
+        }
+
+        for (Widget child : children)
+        {
+            String name = child == null ? null : firstLine(child.getText());
+            if (name != null)
             {
-                continue;
-            }
-            for (Widget child : children)
-            {
-                if (child == null)
-                {
-                    continue;
-                }
-                name = firstLine(child.getText());
-                if (name != null)
-                {
-                    return name;
-                }
+                return name;
             }
         }
         return null;
@@ -2187,11 +2186,22 @@ public class TeleportBlockFeature implements KeyListener
             return null;
         }
 
-        String plain = Text.removeTags(BREAK_TAG.matcher(text).replaceAll("\n")).replace('\r', '\n');
-        int end = plain.indexOf('\n');
-        if (end >= 0)
+        // Later lines are dropped before the tags are read, unless the break sits inside a tag.
+        Matcher breaks = LINE_BREAK.matcher(text);
+        String first = breaks.find() ? text.substring(0, breaks.start()) : text;
+        String plain;
+        if (first.length() == text.length() || first.lastIndexOf('<') <= first.lastIndexOf('>'))
         {
-            plain = plain.substring(0, end);
+            plain = Text.removeTags(first);
+        }
+        else
+        {
+            plain = Text.removeTags(BREAK_TAG.matcher(text).replaceAll("\n")).replace('\r', '\n');
+            int end = plain.indexOf('\n');
+            if (end >= 0)
+            {
+                plain = plain.substring(0, end);
+            }
         }
         plain = plain.trim();
         return plain.isEmpty() ? null : plain;
@@ -2229,24 +2239,38 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
+        List<ItemTeleport> named = blockedTeleportsByOption.get(keyOf(option));
+        if (named == null)
+        {
+            return false;
+        }
+
         String target = entry.getTarget();
         String itemName = target == null ? "" : Text.removeTags(target).trim();
         boolean bareOnInventory = itemName.isEmpty() && onInventory;
 
-        String key = keyOf(option);
-        for (ItemTeleport teleport : blockedItemTeleports)
+        for (ItemTeleport teleport : named)
         {
             Item item = teleport.getItem();
-            if (!teleport.matchesOptionKey(key))
-            {
-                continue;
-            }
             if ((bareOnInventory && item.hasRubDialogue()) || (onItemMenu(item, component) && item.matchesTarget(itemName)))
             {
                 return true;
             }
         }
         return false;
+    }
+
+    // The amulet mounted in a player-owned house lists the same destinations as options on the
+    // object, and follows the same toggles.
+    private boolean isBlockedMountedGlory(MenuEntry entry)
+    {
+        if (entry.getIdentifier() != ObjectID.POH_TROPHY_AMULETOFGLORY_4 || blockedItemTeleports.isEmpty()
+            || !OBJECT_OPTIONS.contains(entry.getType()))
+        {
+            return false;
+        }
+
+        return isBlockedTeleportOf(Item.AMULET_OF_GLORY, StripAndLowercase.of(entryOption(entry)));
     }
 
     private boolean isBlockedWornComponent(int component)
@@ -2294,7 +2318,9 @@ public class TeleportBlockFeature implements KeyListener
         if (isDestinationDialogueBlocking())
         {
             String[] keys = lineKeys(lines);
-            if (isBlockedDialogueLine(dialogueItem(keys), isPortalDialogue(keys), keys[index]))
+            Item item = blockedItemTeleports.isEmpty() ? null : dialogueItem(keys);
+            boolean portal = !blockedPortals.isEmpty() && isPortalDialogue(keys);
+            if (isBlockedDialogueLine(item, portal, keys[index]))
             {
                 return true;
             }
@@ -2323,7 +2349,7 @@ public class TeleportBlockFeature implements KeyListener
         {
             return false;
         }
-        return isBlockedCharterPort(plainText(entry.getOption()));
+        return isBlockedCharterPort(entryOption(entry));
     }
 
     private boolean isCharterMenuOpen()
@@ -2355,9 +2381,9 @@ public class TeleportBlockFeature implements KeyListener
     }
 
     // Charter-to sails straight to the last port chartered to and names that
-    // port after the option, so it is removed while that port is blocked, and
-    // whatever it names while the previous destination is blocked. The crews'
-    // ids are checked so the same option elsewhere is left alone.
+    // port after the option, so in Block mode it is removed while that port is
+    // blocked, and whatever it names while the previous destination is blocked.
+    // The crews' ids are checked so the same option elsewhere is left alone.
     private boolean isBlockedCharterPrevious(MenuEntry entry)
     {
         if ((blockedCharterPorts.isEmpty() && !blockCharterPrevious) || !NPC_OPTIONS.contains(entry.getType()))
@@ -2365,12 +2391,12 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        String port = CharterShip.previousPort(plainText(entry.getOption()));
+        String port = CharterShip.previousPort(entryOption(entry));
         if (port == null || !npcMatches(entry, CharterShip::isCrew))
         {
             return false;
         }
-        return blockCharterPrevious || isBlockedCharterPort(port);
+        return blockCharterPrevious || (!allowMode && isBlockedCharterPort(port));
     }
 
     // The lines of the chartering list, or null when the chartering menu is not open. The list
@@ -2417,7 +2443,7 @@ public class TeleportBlockFeature implements KeyListener
 
             if (option == null)
             {
-                option = plainText(entry.getOption());
+                option = entryOption(entry);
                 talk = matchesKey(SHIP_TALK_KEY, option);
             }
             if ((legNpc && leg.matchesOption(option)) || (talkNpc && talk))
@@ -2444,7 +2470,16 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
 
-        String key = StripAndLowercase.of(plainText(entry.getOption()));
+        // The boat or NPC is matched first, so the option text is only read on one that sails.
+        boolean sails = onObject
+            ? Boat.Destination.isAnyOptionObject(entry.getIdentifier()) || Boat.Destination.isAnyOptionObject(entryVariantId(entry))
+            : npcMatches(entry, Boat.Destination::isAnyOptionNpc);
+        if (!sails)
+        {
+            return false;
+        }
+
+        String key = StripAndLowercase.of(entryOption(entry));
         for (Boat.Destination destination : blockedBoats)
         {
             if (!destination.matchesOptionKey(key))
@@ -2503,7 +2538,7 @@ public class TeleportBlockFeature implements KeyListener
         {
             if (destination.travelsFrom(objectId) || destination.travelsFrom(entryVariantId(entry)))
             {
-                return FossilIsland.isTravel(plainText(entry.getOption()));
+                return FossilIsland.isTravel(entryOption(entry));
             }
         }
         return false;
@@ -2623,7 +2658,7 @@ public class TeleportBlockFeature implements KeyListener
     // so that line is blocked when Follow is removed at the clicked end.
     private boolean isBlockedVarlamoreGuideYes(Widget[] lines, String line)
     {
-        return varlamoreGuideChat && lines.length > 0 && lines[0] != null
+        return remembered.varlamoreGuideChat && lines.length > 0 && lines[0] != null
             && MountainGuide.isFollowYes(plainText(lines[0].getText()), line);
     }
 
@@ -2651,7 +2686,7 @@ public class TeleportBlockFeature implements KeyListener
     // guide around Mount Quidamortem, so the same words from anyone else are left alone.
     private boolean isBlockedMountainGuideLine(String line)
     {
-        if (!mountainGuideChat)
+        if (!remembered.mountainGuideChat)
         {
             return false;
         }
@@ -2672,7 +2707,7 @@ public class TeleportBlockFeature implements KeyListener
     private boolean isBlockedMountainGuide(MenuEntry entry)
     {
         if (blockedMountainGuides.isEmpty() || !NPC_OPTIONS.contains(entry.getType())
-            || !npcMatches(entry, MountainGuide::isVarlamoreGuide) || !MountainGuide.isFollow(plainText(entry.getOption())))
+            || !npcMatches(entry, MountainGuide::isVarlamoreGuide) || !MountainGuide.isFollow(entryOption(entry)))
         {
             return false;
         }
@@ -2698,7 +2733,7 @@ public class TeleportBlockFeature implements KeyListener
     // of that leg's NPCs, so the same words from anyone else are left alone.
     private boolean isBlockedShipLine(String line)
     {
-        for (Ship.Leg leg : talkLegs)
+        for (Ship.Leg leg : remembered.talkLegs)
         {
             if (blockedShipLegs.contains(leg) && leg.matchesLine(line))
             {
@@ -2712,7 +2747,7 @@ public class TeleportBlockFeature implements KeyListener
     // of Larry's by its exact text, both only for the boat used last.
     private boolean isBlockedBoatLine(String line)
     {
-        if (fossilPicker)
+        if (remembered.fossilPicker)
         {
             if (blockedFossilIsland.isEmpty())
             {
@@ -2722,7 +2757,7 @@ public class TeleportBlockFeature implements KeyListener
             return picked != null && blockedFossilIsland.contains(picked);
         }
 
-        Boat.Network network = pickerNetwork;
+        Boat.Network network = remembered.pickerNetwork;
         if (network == null || !blockedBoatNetworks.contains(network))
         {
             return false;
@@ -2748,6 +2783,7 @@ public class TeleportBlockFeature implements KeyListener
     {
         // With "Checked Means: Allow" every toggle allows instead of blocks.
         boolean invert = config.checkedMeans() == TeleportBlockerConfig.CheckedMeans.ALLOW;
+        allowMode = invert;
 
         blockedSpellComponents.clear();
         for (TeleportSpell spell : TeleportSpell.values())
@@ -2785,6 +2821,15 @@ public class TeleportBlockFeature implements KeyListener
             {
                 blockedMinigames.add(minigame);
             }
+        }
+        // In Allow mode an allowed minigame also allows the spell that opens the
+        // minigame list, which would otherwise stay out of reach.
+        if (invert && blockedMinigames.size() < Minigame.values().length)
+        {
+            blockedSpellComponents.remove(TeleportSpell.MINIGAME.getComponentId());
+            blockedSpellComponents.remove(AncientTeleportSpell.MINIGAME.getComponentId());
+            blockedSpellComponents.remove(ArceuusTeleportSpell.MINIGAME.getComponentId());
+            blockedSpellComponents.remove(LunarTeleportSpell.MINIGAME.getComponentId());
         }
 
         blockedRatPits.clear();
@@ -2966,6 +3011,15 @@ public class TeleportBlockFeature implements KeyListener
             }
         }
 
+        blockedTeleportsByOption.clear();
+        for (ItemTeleport teleport : blockedItemTeleports)
+        {
+            for (String key : teleport.getOptionKeys())
+            {
+                blockedTeleportsByOption.computeIfAbsent(key, k -> new ArrayList<>()).add(teleport);
+            }
+        }
+
         int[] worn = new int[blockedItemTeleports.size()];
         int wornCount = 0;
         for (ItemTeleport teleport : blockedItemTeleports)
@@ -3013,6 +3067,43 @@ public class TeleportBlockFeature implements KeyListener
                 blockQuetzalPrevious, blockedMinecartStations.size(), blockedCharterPorts.size(), blockCharterPrevious,
                 blockedShipLegs.size(), blockedBoats.size(), blockedFossilIsland.size(), blockedMushtrees.size(), blockedMountainGuides.size(),
                 blockedFairyRings.size(), blockFairyRingPrevious);
+        }
+    }
+
+    // The boat, ship NPC or guide clicked last, which its picker or chat does not name.
+    private static final class RememberedTransport
+    {
+        // The legs of the ship NPC clicked last, whose chat lines are read until the next click
+        // outside a dialogue.
+        private final Set<Ship.Leg> talkLegs = EnumSet.noneOf(Ship.Leg.class);
+        // The boat whose picker or chat was opened last, or null.
+        private Boat.Network pickerNetwork;
+        // True when a Fossil Island rowboat's picker was opened last.
+        private boolean fossilPicker;
+        // True once the remembered boat's picker has opened, so its closing forgets the boat.
+        private boolean pickerOpened;
+        // True when a Mountain Guide around Mount Quidamortem was clicked last, whose chat lines are
+        // read until the next click outside a dialogue.
+        private boolean mountainGuideChat;
+        // True when the Varlamore Mountain Guide was clicked at the end whose trip leads to a blocked
+        // destination, so Yes under Follow the guide? is blocked until the next click outside a
+        // dialogue.
+        private boolean varlamoreGuideChat;
+
+        private void reset()
+        {
+            talkLegs.clear();
+            resetPicker();
+            mountainGuideChat = false;
+            varlamoreGuideChat = false;
+        }
+
+        // The picker's closing forgets only the boat, not the ship NPC or guide.
+        private void resetPicker()
+        {
+            pickerNetwork = null;
+            fossilPicker = false;
+            pickerOpened = false;
         }
     }
 

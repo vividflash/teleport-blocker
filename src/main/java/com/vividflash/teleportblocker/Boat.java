@@ -161,6 +161,18 @@ public final class Boat
         CONCH_EAST_COAST(Network.CONCH_ROWBOAT, texts("east"), TeleportBlockerConfig::boatConchEastCoast);
 
         private static final Destination[] VALUES = values();
+        // Every object and NPC that carries a click option of any destination.
+        private static final Set<Integer> OPTION_OBJECT_IDS = new HashSet<>();
+        private static final Set<Integer> OPTION_NPC_IDS = new HashSet<>();
+
+        static
+        {
+            for (Destination destination : VALUES)
+            {
+                OPTION_OBJECT_IDS.addAll(destination.objectIds);
+                OPTION_NPC_IDS.addAll(destination.npcIds);
+            }
+        }
 
         private final Network network;
         private final String[] lineKeys;
@@ -218,6 +230,16 @@ public final class Boat
         public boolean isOptionNpc(int npcId)
         {
             return npcIds.contains(npcId);
+        }
+
+        public static boolean isAnyOptionObject(int objectId)
+        {
+            return OPTION_OBJECT_IDS.contains(objectId);
+        }
+
+        public static boolean isAnyOptionNpc(int npcId)
+        {
+            return OPTION_NPC_IDS.contains(npcId);
         }
 
         // True when the key, as made by StripAndLowercase, is a chat line that picks this

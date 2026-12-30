@@ -24,6 +24,7 @@
  */
 package com.vividflash.teleportblocker;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
 import net.runelite.api.gameval.InterfaceID;
@@ -158,6 +159,12 @@ public enum ItemTeleport
     public boolean matchesOptionKey(String key)
     {
         return !key.isEmpty() && (key.equals(optionKey) || key.equals(altOptionKey));
+    }
+
+    // Every key that matchesOptionKey accepts.
+    public List<String> getOptionKeys()
+    {
+        return altOptionKey == null ? List.of(optionKey) : List.of(optionKey, altOptionKey);
     }
 
     // True when the key, as made by StripAndLowercase, is a known destination of the given item.
