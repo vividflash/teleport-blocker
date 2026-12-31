@@ -83,7 +83,9 @@ public final class Boat
         SLEPE_RETURN_ROWBOAT(ids(), null, ids(NpcID.SLEPE_BOATMAN_RETURN)),
         ACHILKA(ids(), null, ids(NpcID.TLATI_RIVERBOAT_OWNER_SOUTH, NpcID.TLATI_RIVERBOAT_OWNER_NORTH,
             NpcID.TLATI_RIVERBOAT_OWNER_WEST)),
-        CONCH_ROWBOAT(ids(ObjectID.CONCH_ROWBOAT_NORTH, ObjectID.CONCH_ROWBOAT_EAST, ObjectID.CONCH_ROWBOAT_SOUTH), "Travel", ids());
+        CONCH_ROWBOAT(ids(ObjectID.CONCH_ROWBOAT_NORTH, ObjectID.CONCH_ROWBOAT_EAST, ObjectID.CONCH_ROWBOAT_SOUTH), "Travel", ids()),
+        // The two way shuttle boats, carts and train, whose NPCs are in Ship.
+        SHUTTLE(ids(), null, ids());
 
         private final Set<Integer> pickerObjectIds;
         private final String pickerOption;
@@ -158,7 +160,34 @@ public final class Boat
             TeleportBlockerConfig::boatAchilkaKastori),
         CONCH_SUMMER_SHORE(Network.CONCH_ROWBOAT, texts("summer shore", "south"), TeleportBlockerConfig::boatConchSummerShore),
         CONCH_NORTH_COAST(Network.CONCH_ROWBOAT, texts("north"), TeleportBlockerConfig::boatConchNorthCoast),
-        CONCH_EAST_COAST(Network.CONCH_ROWBOAT, texts("east"), TeleportBlockerConfig::boatConchEastCoast);
+        CONCH_EAST_COAST(Network.CONCH_ROWBOAT, texts("east"), TeleportBlockerConfig::boatConchEastCoast),
+        // A shuttle with two click options has one entry for each, behind the same toggle.
+        SHUTTLE_FERRY(Network.SHUTTLE, texts(), "Board",
+            ids(ObjectID.TEMPOROSS_LOBBY_BOAT), ids(),
+            TeleportBlockerConfig::shuttleAlKharidUnkah),
+        SHUTTLE_CART_BOARD(Network.SHUTTLE, texts(), "Board",
+            ids(ObjectID.BRIMHAVENCART, ObjectID.SHILOCART), ids(),
+            TeleportBlockerConfig::shuttleBrimhavenShiloVillage),
+        SHUTTLE_CART_PAY_FARE(Network.SHUTTLE, texts(), "Pay-fare",
+            ids(ObjectID.BRIMHAVENCART, ObjectID.SHILOCART), ids(),
+            TeleportBlockerConfig::shuttleBrimhavenShiloVillage),
+        SHUTTLE_SWAMP_BOATY_BOARD(Network.SHUTTLE, texts(), "Board",
+            ids(ObjectID.ROUTE_ROWBOAT_HOLLOWS, ObjectID.ROUTE_ROWBOAT_MORTTON), ids(),
+            TeleportBlockerConfig::shuttleMorttonHollows),
+        SHUTTLE_SWAMP_BOATY_QUICK_BOARD(Network.SHUTTLE, texts(), "Quick-board",
+            ids(ObjectID.ROUTE_ROWBOAT_MORTTON), ids(),
+            TeleportBlockerConfig::shuttleMorttonHollows),
+        SHUTTLE_MINNOWS_TO_PLATFORM(Network.SHUTTLE, texts(), "Travel to platform",
+            ids(ObjectID.MINNOW_ROWBOAT_ACCESS), ids(),
+            TeleportBlockerConfig::shuttleFishingGuildMinnows),
+        SHUTTLE_MINNOWS_FROM_PLATFORM(Network.SHUTTLE, texts(), "Leave platform",
+            ids(ObjectID.MINNOW_ROWBOAT_LEAVE), ids(),
+            TeleportBlockerConfig::shuttleFishingGuildMinnows),
+        // The train leaves by itself with whoever waits in it, so the doorway into each station is
+        // blocked. The doorways out are other objects and stay.
+        SHUTTLE_TRAIN(Network.SHUTTLE, texts(), "Enter",
+            ids(ObjectID.SLICE_GOBLIN_STATION_ENTRANCE, ObjectID.SLICE_DWARF_STATION_ENTRANCE), ids(),
+            TeleportBlockerConfig::shuttleDorgeshKaanKeldagrim);
 
         private static final Destination[] VALUES = values();
         // Every object and NPC that carries a click option of any destination.

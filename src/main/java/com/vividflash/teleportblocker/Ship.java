@@ -33,8 +33,9 @@ import java.util.function.Predicate;
 import net.runelite.api.gameval.NpcID;
 
 // The ships crewed by NPCs outside the charter network: Captain Barnaby's ships, the ships out of
-// Port Sarim and the ships out of Rellekka. Each leg sails from the NPCs at its starting end, from
-// a click option named after the destination or Travel, and mostly from their chat as well.
+// Port Sarim, the ships out of Rellekka, the Digsite barge and the two way shuttles. Each leg sails
+// from the NPCs at its starting end, or at both ends on a shuttle, from a click option, their chat
+// or both. Boat holds the shuttle boats and carts that are objects.
 public final class Ship
 {
     // The option that opens an NPC's chat.
@@ -65,19 +66,19 @@ public final class Ship
         BARNABY_ARDOUGNE(
             ids(NpcID.CAPTAIN_BARNABY_RIMMINGTON, NpcID.CAPTAIN_BARNABY_KARAMJA),
             texts("Ardougne"),
-            texts("I'd like to go to Ardougne."),
+            texts("I'd like to go to Ardougne.", "Ardougne."),
             ids(),
             TeleportBlockerConfig::shipBarnabyArdougne),
         BARNABY_BRIMHAVEN(
             ids(NpcID.CAPTAIN_BARNABY_ARDOUGNE_MODEL, NpcID.CAPTAIN_BARNABY, NpcID.CAPTAIN_BARNABY_RIMMINGTON),
             texts("Brimhaven"),
-            texts("I'd like to go to Brimhaven."),
+            texts("I'd like to go to Brimhaven.", "Brimhaven."),
             ids(),
             TeleportBlockerConfig::shipBarnabyBrimhaven),
         BARNABY_RIMMINGTON(
             ids(NpcID.CAPTAIN_BARNABY_ARDOUGNE_MODEL, NpcID.CAPTAIN_BARNABY, NpcID.CAPTAIN_BARNABY_KARAMJA),
             texts("Rimmington"),
-            texts("I'd like to go to Rimmington."),
+            texts("I'd like to go to Rimmington.", "Rimmington."),
             ids(),
             TeleportBlockerConfig::shipBarnabyRimmington),
         PORT_SARIM_VOID_KNIGHTS_OUTPOST(
@@ -116,7 +117,7 @@ public final class Ship
         PANDEMONIUM_PORT_SARIM(
             ids(NpcID.SEAMAN_MORRIS),
             texts("Port Sarim"),
-            texts(),
+            texts("I'd like to go to Port Sarim."),
             ids(),
             TeleportBlockerConfig::shipPandemoniumPortSarim),
         MUSA_POINT_PANDEMONIUM(
@@ -128,7 +129,7 @@ public final class Ship
         PANDEMONIUM_MUSA_POINT(
             ids(NpcID.SEAMAN_MORRIS),
             texts("Musa Point"),
-            texts(),
+            texts("I'd like to go to Musa Point."),
             ids(),
             TeleportBlockerConfig::shipPandemoniumMusaPoint),
         PORT_SARIM_ENTRANA(
@@ -166,7 +167,7 @@ public final class Ship
         LANDS_END_PORT_SARIM(
             ids(NpcID.ZEAH_MAGORO),
             texts("Port Sarim"),
-            texts(),
+            texts("Can you take me to Port Sarim please?"),
             ids(),
             TeleportBlockerConfig::shipLandsEndPortSarim),
         PORT_PISCARILIUS_LANDS_END(
@@ -178,7 +179,7 @@ public final class Ship
         LANDS_END_PORT_PISCARILIUS(
             ids(NpcID.ZEAH_MAGORO),
             texts("Port Piscarilius"),
-            texts(),
+            texts("Can you take me to Port Piscarilius please?"),
             ids(),
             TeleportBlockerConfig::shipLandsEndPortPiscarilius),
         RELLEKKA_WATERBIRTH_ISLAND(
@@ -242,7 +243,86 @@ public final class Ship
             texts("Rellekka"),
             texts(),
             ids(NpcID.MISC_SAILOR),
-            TeleportBlockerConfig::shipMiscellaniaRellekka);
+            TeleportBlockerConfig::shipMiscellaniaRellekka),
+        // The barge guard at the Digsite, and the Lead Navigator during Bone Voyage. The way back is
+        // the Digsite line of the island rowboats.
+        DIGSITE_FOSSIL_ISLAND(
+            ids(NpcID.FOSSILQUEST_BARGE_GUARD_PORT_POSTQUEST, NpcID.FOSSILQUEST_LEAD_NAVIGATOR_QUEST),
+            texts("Quick-Travel"),
+            texts("Let's go to Fossil Island!", "I'm ready, let's go."),
+            ids(),
+            TeleportBlockerConfig::fossilIslandFossilIsland),
+        // The two way shuttles, one leg for both ends. Lumdo, Jeb, Captain Bentley and Holgart away
+        // from Witchaven can sail from their chat without asking, so they lose Talk-to. Trips during
+        // a quest are blocked as well. Lumdo's form without Travel refuses to sail and is left alone.
+        SHUTTLE_APE_ATOLL_CRASH_ISLAND(
+            ids(NpcID.MM_LUMDO_2OPS),
+            texts("Travel"),
+            texts(),
+            ids(NpcID.MM_LUMDO_2OPS),
+            TeleportBlockerConfig::shuttleApeAtollCrashIsland),
+        SHUTTLE_FISHING_PLATFORM_WITCHAVEN(
+            ids(NpcID.HOLGARTLANDTRAVEL, NpcID.HOLGARTPLATFORM, NpcID.HOLGARTSUNKBOAT, NpcID.SLUG2_JEB_STAGE2),
+            texts("Travel"),
+            texts("Will you take me there?"),
+            ids(NpcID.HOLGARTPLATFORM, NpcID.HOLGARTSUNKBOAT, NpcID.SLUG2_JEB_STAGE2),
+            TeleportBlockerConfig::shuttleFishingPlatformWitchaven),
+        SHUTTLE_LUNAR_ISLE_PIRATES_COVE(
+            ids(NpcID.LUNAR_PIRATE_CAPTAIN_1OP, NpcID.LUNAR_PIRATE_CAPTAIN_2OPS),
+            texts("Travel"),
+            texts(),
+            ids(NpcID.LUNAR_PIRATE_CAPTAIN_1OP, NpcID.LUNAR_PIRATE_CAPTAIN_2OPS),
+            TeleportBlockerConfig::shuttleLunarIslePiratesCove),
+        SHUTTLE_GNOME_STRONGHOLD_PISCATORIS(
+            ids(NpcID.SWAN_BOATWOMAN_1, NpcID.SWAN_BOATWOMAN_2),
+            texts("Travel"),
+            texts("Yes please.", "Alright, I'll pay."),
+            ids(),
+            TeleportBlockerConfig::shuttleGnomeStrongholdPiscatoris),
+        SHUTTLE_CORSAIR_COVE_RIMMINGTON(
+            ids(NpcID.CORSCURS_CABINBOY_2OPS, NpcID.CORSAIR_CAPTAIN_1OP, NpcID.CORSAIR_CAPTAIN_2OPS,
+                NpcID.CORSAIR_CAPTAIN_THRONE_CHILD),
+            texts("Travel"),
+            texts("Yes please.", "Please take me back to Rimmington.", "Okay, I'm ready go to Corsair Cove."),
+            ids(),
+            TeleportBlockerConfig::shuttleCorsairCoveRimmington),
+        SHUTTLE_DRAGONTOOTH_PORT_PHASMATYS(
+            ids(NpcID.AHOY_GHOST_CAPTAIN_1, NpcID.AHOY_GHOST_CAPTAIN_2),
+            texts("Travel"),
+            texts("Okay, here's 25 ectotokens. Let's go.", "If I pay 500 ectotokens, can I get unlimited trips?",
+                "Yes please.", "Can you take me back to Phasmatys, now?"),
+            ids(),
+            TeleportBlockerConfig::shuttleDragontoothPortPhasmatys),
+        SHUTTLE_BRAINDEATH_PORT_PHASMATYS(
+            ids(NpcID.DEAL_PETE, NpcID.DEAL_ISLAND_PETE),
+            texts(),
+            texts("Okay!", "Nonsense! Keep the money!", "I've decided to help you for free."),
+            ids(),
+            TeleportBlockerConfig::shuttleBraindeathPortPhasmatys),
+        SHUTTLE_FELDIP_HILLS_KARAMJA(
+            ids(NpcID._100_JUBBLY_OGRE_BOAT_FULL, NpcID._100_JUBBLY_OGRE_BOAT),
+            texts("Board"),
+            texts(),
+            ids(),
+            TeleportBlockerConfig::shuttleFeldipHillsKaramja),
+        SHUTTLE_BRIMHAVEN_SHILO_VILLAGE(
+            ids(NpcID.BRIMHAVENCARTDRIVER, NpcID.SHILOCARTDRIVER),
+            texts("Pay-fare"),
+            texts("Yes please, I'd like to go to Shilo Village.", "Yes please, I'd like to go to Brimhaven."),
+            ids(),
+            TeleportBlockerConfig::shuttleBrimhavenShiloVillage),
+        SHUTTLE_MORTTON_HOLLOWS(
+            ids(NpcID.ROUTE_CYREG_PADDLEHORN),
+            texts("Travel"),
+            texts(),
+            ids(),
+            TeleportBlockerConfig::shuttleMorttonHollows),
+        SHUTTLE_AL_KHARID_UNKAH(
+            ids(NpcID.TEMPOROSS_FERRY_TO_LOBBY_NPC, NpcID.TEMPOROSS_FERRY_FROM_LOBBY_NPC),
+            texts("Ferry"),
+            texts("Yes", "Can you ferry me to the Spirit Anglers?"),
+            ids(),
+            TeleportBlockerConfig::shuttleAlKharidUnkah);
 
         private final Set<Integer> npcIds;
         private final List<String> optionKeys;

@@ -94,6 +94,12 @@ public enum ItemTeleport
     SAILORS_RED_ROCK(Item.SAILORS_AMULET, "Red Rock", TeleportBlockerConfig::sailorsRedRock),
     SAILORS_DEEPFIN_POINT(Item.SAILORS_AMULET, "Deepfin Point", TeleportBlockerConfig::sailorsDeepfinPoint),
 
+    XERICS_LOOKOUT(Item.XERICS_TALISMAN, "Xeric's Lookout", "Look out", TeleportBlockerConfig::xericsLookout),
+    XERICS_GLADE(Item.XERICS_TALISMAN, "Xeric's Glade", "Glade", TeleportBlockerConfig::xericsGlade),
+    XERICS_INFERNO(Item.XERICS_TALISMAN, "Xeric's Inferno", "Inferno", TeleportBlockerConfig::xericsInferno),
+    XERICS_HEART(Item.XERICS_TALISMAN, "Xeric's Heart", "Heart", TeleportBlockerConfig::xericsHeart),
+    XERICS_HONOUR(Item.XERICS_TALISMAN, "Xeric's Honour", "Honour", TeleportBlockerConfig::xericsHonour),
+
     COWBELL_LUMBRIDGE_COW_FIELD(Item.COWBELL_AMULET, "Teleport", TeleportBlockerConfig::cowbellLumbridgeCowField),
 
     CHRONICLE_CHAMPIONS_GUILD(Item.CHRONICLE, "Teleport", TeleportBlockerConfig::chronicleChampionsGuild),
@@ -211,6 +217,7 @@ public enum ItemTeleport
         DIGSITE_PENDANT("Digsite pendant", "digsite pendant", InterfaceID.Wornitems.SLOT2),
         BURNING_AMULET("Burning amulet", "burning amulet", InterfaceID.Wornitems.SLOT2),
         SAILORS_AMULET("Sailors' amulet", "sailors' amulet", InterfaceID.Wornitems.SLOT2),
+        XERICS_TALISMAN("Xeric's talisman", "xeric's talisman", InterfaceID.Wornitems.SLOT2),
         COWBELL_AMULET("Cowbell amulet", "cowbell amulet", InterfaceID.Wornitems.SLOT2, false),
         CHRONICLE("Chronicle", "chronicle", InterfaceID.Wornitems.SLOT5, false),
 

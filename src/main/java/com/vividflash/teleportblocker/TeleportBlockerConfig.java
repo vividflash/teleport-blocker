@@ -1761,6 +1761,74 @@ public interface TeleportBlockerConfig extends Config
     }
 
     @ConfigSection(
+        name = "Xeric's Talisman",
+        description = "",
+        position = 20,
+        closedByDefault = true
+    )
+    String xericsTalismanSection = "xericsTalismanSection";
+
+    @ConfigItem(
+        keyName = "xericsLookout",
+        name = "Xeric's Lookout",
+        description = "",
+        position = 10,
+        section = xericsTalismanSection
+    )
+    default boolean xericsLookout()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "xericsGlade",
+        name = "Xeric's Glade",
+        description = "",
+        position = 20,
+        section = xericsTalismanSection
+    )
+    default boolean xericsGlade()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "xericsInferno",
+        name = "Xeric's Inferno",
+        description = "",
+        position = 30,
+        section = xericsTalismanSection
+    )
+    default boolean xericsInferno()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "xericsHeart",
+        name = "Xeric's Heart",
+        description = "",
+        position = 40,
+        section = xericsTalismanSection
+    )
+    default boolean xericsHeart()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "xericsHonour",
+        name = "Xeric's Honour",
+        description = "",
+        position = 50,
+        section = xericsTalismanSection
+    )
+    default boolean xericsHonour()
+    {
+        return false;
+    }
+
+    @ConfigSection(
         name = "Chronicle | Cowbell Amulet",
         description = "",
         position = 20,
@@ -3588,6 +3656,170 @@ public interface TeleportBlockerConfig extends Config
         section = boatSection
     )
     default boolean boatConchEastCoast()
+    {
+        return false;
+    }
+
+    @ConfigSection(
+        name = "Two Way Shuttles",
+        description = "",
+        position = 20,
+        closedByDefault = true
+    )
+    String shuttleSection = "shuttleSection";
+
+    @ConfigItem(
+        keyName = "shuttleAlKharidUnkah",
+        name = "Al Kharid - Ruins of Unkah",
+        description = "",
+        position = 10,
+        section = shuttleSection
+    )
+    default boolean shuttleAlKharidUnkah()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleApeAtollCrashIsland",
+        name = "Ape Atoll - Crash Island",
+        description = "Also Lumdo's Talk-to.",
+        position = 20,
+        section = shuttleSection
+    )
+    default boolean shuttleApeAtollCrashIsland()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleBraindeathPortPhasmatys",
+        name = "Braindeath - Port Phasmatys",
+        description = "",
+        position = 30,
+        section = shuttleSection
+    )
+    default boolean shuttleBraindeathPortPhasmatys()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleBrimhavenShiloVillage",
+        name = "Brimhaven - Shilo Village",
+        description = "",
+        position = 40,
+        section = shuttleSection
+    )
+    default boolean shuttleBrimhavenShiloVillage()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleCorsairCoveRimmington",
+        name = "Corsair Cove - Rimmington",
+        description = "",
+        position = 50,
+        section = shuttleSection
+    )
+    default boolean shuttleCorsairCoveRimmington()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleDorgeshKaanKeldagrim",
+        name = "Dorgesh-Kaan - Keldagrim",
+        description = "Train, blocked at the station doorways.",
+        position = 55,
+        section = shuttleSection
+    )
+    default boolean shuttleDorgeshKaanKeldagrim()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleDragontoothPortPhasmatys",
+        name = "Dragontooth - Port Phasmatys",
+        description = "",
+        position = 60,
+        section = shuttleSection
+    )
+    default boolean shuttleDragontoothPortPhasmatys()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleFeldipHillsKaramja",
+        name = "Feldip Hills - Karamja",
+        description = "",
+        position = 70,
+        section = shuttleSection
+    )
+    default boolean shuttleFeldipHillsKaramja()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleFishingGuildMinnows",
+        name = "Fishing Guild - Minnows",
+        description = "",
+        position = 80,
+        section = shuttleSection
+    )
+    default boolean shuttleFishingGuildMinnows()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleFishingPlatformWitchaven",
+        name = "Fishing Platform - Witchaven",
+        description = "Also Jeb's and Holgart's Talk-to.",
+        position = 90,
+        section = shuttleSection
+    )
+    default boolean shuttleFishingPlatformWitchaven()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleGnomeStrongholdPiscatoris",
+        name = "Gnome Stronghold - Piscatoris",
+        description = "",
+        position = 100,
+        section = shuttleSection
+    )
+    default boolean shuttleGnomeStrongholdPiscatoris()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleLunarIslePiratesCove",
+        name = "Lunar Isle - Pirates' Cove",
+        description = "Also Captain Bentley's Talk-to.",
+        position = 110,
+        section = shuttleSection
+    )
+    default boolean shuttleLunarIslePiratesCove()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "shuttleMorttonHollows",
+        name = "Mort'ton - The Hollows",
+        description = "",
+        position = 120,
+        section = shuttleSection
+    )
+    default boolean shuttleMorttonHollows()
     {
         return false;
     }

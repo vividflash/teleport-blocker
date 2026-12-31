@@ -38,6 +38,7 @@ import com.vividflash.teleportblocker.LovakengjMinecart;
 import com.vividflash.teleportblocker.LunarTeleportSpell;
 import com.vividflash.teleportblocker.Minigame;
 import com.vividflash.teleportblocker.MountainGuide;
+import com.vividflash.teleportblocker.MountedJewellery;
 import com.vividflash.teleportblocker.Mushtree;
 import com.vividflash.teleportblocker.QuetzalTransport;
 import com.vividflash.teleportblocker.Ship;
@@ -115,6 +116,10 @@ public class TeleportBlockFeature implements KeyListener
     private static final String SHIP_TALK_KEY = StripAndLowercase.of(Ship.TALK_OPTION);
     private static final String CHARTER_CONFIRM_KEY = StripAndLowercase.of(CharterShip.CONFIRM_OPTION);
 
+    private static final String MOUNTED_LIST_KEY = StripAndLowercase.of(MountedJewellery.LIST_OPTION);
+    private static final String RUB_OPTION = "Rub";
+    private static final String EXAMINE_OPTION = "Examine";
+
     private static final Item[] ITEMS = Item.values();
 
     // The pickers a key snapshot line belongs to, each logged at most once per key.
@@ -124,6 +129,8 @@ public class TeleportBlockFeature implements KeyListener
     private static final int KEY_CHARTER = 3;
     private static final int KEY_BOAT = 4;
     private static final int KEY_MUSHTREE = 5;
+    private static final int KEY_JEWELLERY_BOX = 6;
+    private static final int KEY_ITEM = 7;
     // The client ticks a just loaded picker is waited on for its lines, about a second.
     private static final int SNAPSHOT_RETRIES = 50;
     private static final Predicate<String> NOT_EMPTY = text -> !text.isEmpty();
@@ -272,6 +279,7 @@ public class TeleportBlockFeature implements KeyListener
     private boolean menuOpen;
     private boolean menuNewOpen;
     private boolean mushtreeOpen;
+    private boolean jewelleryBoxOpen;
     // The client ticks a just loaded picker has been waited on for its lines.
     private int snapshotRetries;
 
@@ -332,6 +340,7 @@ public class TeleportBlockFeature implements KeyListener
         menuOpen = false;
         menuNewOpen = false;
         mushtreeOpen = false;
+        jewelleryBoxOpen = false;
         keySnapshot = KeySnapshot.EMPTY;
     }
 
@@ -524,7 +533,7 @@ public class TeleportBlockFeature implements KeyListener
         variantKnown = false;
         entryOption = null;
         return isBlockedSpell(entry) || isBlockedMinigame(entry) || isBlockedItemTeleport(entry)
-            || isBlockedMountedGlory(entry)
+            || isBlockedMountedJewellery(entry) || isBlockedJewelleryBox(entry) || isBlockedItemList(entry)
             || isBlockedCanoe(entry) || isBlockedEntryPortal(entry) || isBlockedLeverEntry(entry)
             || isBlockedLeverDestination(entry) || isBlockedSpiritTree(entry)
             || isBlockedSpiritTreePrevious(entry) || isBlockedGlider(entry) || isBlockedGliderPrevious(entry)
@@ -689,14 +698,6 @@ public class TeleportBlockFeature implements KeyListener
             }
             event.consume();
         }
-        if (isBlockedFairyRingConfirm(event.getMenuEntry()) || isBlockedFairyRingOption(event.getMenuEntry()))
-        {
-            if (log.isDebugEnabled())
-            {
-                log.debug("[click] consumed fairy ring click option={} target={}", event.getMenuOption(), event.getMenuTarget());
-            }
-            event.consume();
-        }
         // A click that does nothing, also one another plugin consumed, keeps the
         // remembered transport for the open chat.
         if (event.isConsumed())
@@ -722,8 +723,9 @@ public class TeleportBlockFeature implements KeyListener
     // outside a dialogue, and a boat also until its picker closes.
     private void rememberTransport(MenuEntry entry)
     {
-        // Cancel closes no dialogue, so the chat in progress is still the remembered one.
-        if (isDialogueAction(entry) || entry.getType() == MenuAction.CANCEL)
+        // These close no dialogue, so the chat in progress is still the remembered one.
+        if (isDialogueAction(entry) || entry.getType() == MenuAction.CANCEL
+            || EXAMINE_OPTION.equals(entry.getOption()) || isSideTab(entry))
         {
             return;
         }
@@ -734,6 +736,10 @@ public class TeleportBlockFeature implements KeyListener
                 remembered.pickerNetwork, remembered.talkLegs, entry.getType(), entry.getOption(), entry.getParam1());
         }
         remembered.reset();
+        if (!blockedItemTeleports.isEmpty())
+        {
+            remembered.listItem = listItemOf(entry);
+        }
 
         MenuAction action = entry.getType();
         if (NPC_OPTIONS.contains(action))
@@ -814,11 +820,40 @@ public class TeleportBlockFeature implements KeyListener
         }
     }
 
+    // The item whose destination list the click opens: a mounted pendant or talisman, or an item
+    // that is rubbed. Null for any other click.
+    private static Item listItemOf(MenuEntry entry)
+    {
+        MenuAction action = entry.getType();
+        if (OBJECT_OPTIONS.contains(action))
+        {
+            List<Item> items = MountedJewellery.itemsOf(entry.getIdentifier());
+            return items.size() == 1 && MOUNTED_LIST_KEY.equals(keyOf(entry.getOption())) ? items.get(0) : null;
+        }
+        if ((action == MenuAction.CC_OP || action == MenuAction.CC_OP_LOW_PRIORITY)
+            && RUB_OPTION.equals(entry.getOption()) && entry.getTarget() != null)
+        {
+            return Item.forTarget(Text.removeTags(entry.getTarget()));
+        }
+        return null;
+    }
+
     private static boolean isDialogueAction(MenuEntry entry)
     {
         return entry.getType() == MenuAction.WIDGET_CONTINUE
             || entry.getParam1() == InterfaceID.Chatmenu.OPTIONS
             || isListLineEntry(entry);
+    }
+
+    // The side tabs sit on the frame around the game, which has its own interface per layout.
+    private static boolean isSideTab(MenuEntry entry)
+    {
+        if (entry.getType() != MenuAction.CC_OP)
+        {
+            return false;
+        }
+        int group = WidgetUtil.componentToInterface(entry.getParam1());
+        return group == InterfaceID.TOPLEVEL || group == InterfaceID.TOPLEVEL_OSRS_STRETCH || group == InterfaceID.TOPLEVEL_PRE_EOC;
     }
 
     // A click on the boat can close an older dialogue before the picker opens,
@@ -883,6 +918,9 @@ public class TeleportBlockFeature implements KeyListener
             case InterfaceID.FOSSIL_MUSHTREES:
                 mushtreeOpen = open;
                 return true;
+            case InterfaceID.POH_JEWELLERY_BOX:
+                jewelleryBoxOpen = open;
+                return true;
             case InterfaceID.CHARTERING_MENU_SIDE:
                 return true;
             default:
@@ -900,6 +938,7 @@ public class TeleportBlockFeature implements KeyListener
             menuOpen = false;
             menuNewOpen = false;
             mushtreeOpen = false;
+            jewelleryBoxOpen = false;
             charterMenuLoaded = false;
             keySnapshot = KeySnapshot.EMPTY;
         }
@@ -975,14 +1014,19 @@ public class TeleportBlockFeature implements KeyListener
         {
             if (log.isDebugEnabled())
             {
-                log.debug("[picker] closed, remembered boat forgotten");
+                log.debug("[picker] closed, remembered boat or item forgotten");
             }
             remembered.resetPicker();
         }
     }
 
-    // True when the boat clicked last opens a picker, which may be on the shared list interface.
     private boolean remembersPicker()
+    {
+        return remembered.listItem != null || remembersBoatPicker();
+    }
+
+    // True when the boat clicked last opens a picker, which may be on the shared list interface.
+    private boolean remembersBoatPicker()
     {
         Boat.Network network = remembered.pickerNetwork;
         return remembered.fossilPicker || (network != null && network.hasPicker());
@@ -994,8 +1038,8 @@ public class TeleportBlockFeature implements KeyListener
     }
 
     // The number keys pick a dialogue line, and the number and letter keys a
-    // spirit tree, minecart, charter, boat or mushtree picker line, without going through
-    // MenuOptionClicked. The pressed key and the typed key arrive as separate
+    // spirit tree, minecart, charter, boat, mushtree, item or jewellery box line,
+    // without going through MenuOptionClicked. The pressed key and the typed key arrive as separate
     // events, so consuming one does not suppress the other and both are taken.
     // Both run on the AWT thread and only read the key snapshot.
     @Override
@@ -1083,7 +1127,8 @@ public class TeleportBlockFeature implements KeyListener
     // key listener reads. Runs on the client thread.
     private void refreshKeySnapshot()
     {
-        if (!chatMenuOpen && !menuOpen && !menuNewOpen && !charterMenuLoaded && !mushtreeOpen)
+        if (!chatMenuOpen && !menuOpen && !menuNewOpen && !charterMenuLoaded && !mushtreeOpen
+            && !jewelleryBoxOpen)
         {
             keySnapshot = KeySnapshot.EMPTY;
             return;
@@ -1107,13 +1152,22 @@ public class TeleportBlockFeature implements KeyListener
         {
             addBlockedListLines(blocked, KEY_CHARTER, charterLines(), line -> isBlockedCharterPort(listText(line)));
         }
-        if (list && remembersPicker())
+        if (list && remembersBoatPicker())
         {
             addBlockedListLines(blocked, KEY_BOAT, boatPickerLines(), line -> isBlockedBoatLine(listText(line)));
         }
         if (mushtreeOpen && !blockedMushtrees.isEmpty())
         {
             addBlockedMushtreeLines(blocked);
+        }
+        if (list && remembered.listItem != null)
+        {
+            Item item = remembered.listItem;
+            addBlockedListLines(blocked, KEY_ITEM, itemListLines(), line -> isBlockedItemLine(item, line));
+        }
+        if (jewelleryBoxOpen && !blockedItemTeleports.isEmpty())
+        {
+            addBlockedJewelleryBoxLines(blocked);
         }
         keySnapshot = blocked.isEmpty() ? KeySnapshot.EMPTY : new KeySnapshot(blocked.toArray(new KeyLine[0]));
     }
@@ -1143,6 +1197,11 @@ public class TeleportBlockFeature implements KeyListener
             return false;
         }
         if (charterMenuLoaded && !hasChildren(client.getWidget(InterfaceID.CharteringMenuSide.LIST_CONTENT)))
+        {
+            return false;
+        }
+        // The amulet of glory's part is filled last.
+        if (jewelleryBoxOpen && !hasChildren(client.getWidget(InterfaceID.PohJewelleryBox.GLORY)))
         {
             return false;
         }
@@ -2260,17 +2319,80 @@ public class TeleportBlockFeature implements KeyListener
         return false;
     }
 
-    // The amulet mounted in a player-owned house lists the same destinations as options on the
-    // object, and follows the same toggles.
-    private boolean isBlockedMountedGlory(MenuEntry entry)
+    // Mounted jewellery and the jewellery boxes in a player-owned house carry a destination as an
+    // option on the object. The options that open a menu, configure or remove never match one.
+    private boolean isBlockedMountedJewellery(MenuEntry entry)
     {
-        if (entry.getIdentifier() != ObjectID.POH_TROPHY_AMULETOFGLORY_4 || blockedItemTeleports.isEmpty()
-            || !OBJECT_OPTIONS.contains(entry.getType()))
+        if (blockedItemTeleports.isEmpty() || !OBJECT_OPTIONS.contains(entry.getType()))
         {
             return false;
         }
 
-        return isBlockedTeleportOf(Item.AMULET_OF_GLORY, StripAndLowercase.of(entryOption(entry)));
+        List<Item> items = MountedJewellery.itemsOf(entry.getIdentifier());
+        if (items.isEmpty())
+        {
+            return false;
+        }
+
+        String key = StripAndLowercase.of(entryOption(entry));
+        for (Item item : items)
+        {
+            if (isBlockedTeleportOf(item, key))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Each line of the jewellery box menu carries one option, named after its destination, and sits
+    // on the part of the menu that belongs to its item.
+    private boolean isBlockedJewelleryBox(MenuEntry entry)
+    {
+        if (blockedItemTeleports.isEmpty()
+            || WidgetUtil.componentToInterface(entry.getParam1()) != InterfaceID.POH_JEWELLERY_BOX)
+        {
+            return false;
+        }
+
+        Item item = MountedJewellery.boxItemOf(entry.getParam1());
+        return item != null && isBlockedTeleportOf(item, StripAndLowercase.of(entryOption(entry)));
+    }
+
+    private void addBlockedJewelleryBoxLines(List<KeyLine> out)
+    {
+        for (int part = 0; part < MountedJewellery.boxPartCount(); part++)
+        {
+            Widget lines = client.getWidget(MountedJewellery.boxComponent(part));
+            if (lines != null)
+            {
+                Item item = MountedJewellery.boxItem(part);
+                addBlockedListLines(out, KEY_JEWELLERY_BOX, lines.getDynamicChildren(), line -> isBlockedItemLine(item, line));
+            }
+        }
+    }
+
+    // An item's destination list on the shared list interface is only read while the item clicked
+    // last may have opened it, since its title is not known.
+    private boolean isBlockedItemList(MenuEntry entry)
+    {
+        if (remembered.listItem == null || !isListLineEntry(entry))
+        {
+            return false;
+        }
+
+        String line = entryLine(entry, itemListLines());
+        return line != null && isBlockedItemLine(remembered.listItem, line);
+    }
+
+    private Widget[] itemListLines()
+    {
+        return listLines("item", title -> true);
+    }
+
+    private boolean isBlockedItemLine(Item item, String line)
+    {
+        return isBlockedTeleportOf(item, StripAndLowercase.of(listText(line)));
     }
 
     private boolean isBlockedWornComponent(int component)
@@ -2508,7 +2630,7 @@ public class TeleportBlockFeature implements KeyListener
     // be open, since its title is not known.
     private boolean isBlockedBoatList(MenuEntry entry)
     {
-        if (!remembersPicker() || !isListLineEntry(entry))
+        if (!remembersBoatPicker() || !isListLineEntry(entry))
         {
             return false;
         }
@@ -2521,7 +2643,7 @@ public class TeleportBlockFeature implements KeyListener
     // null.
     private Widget[] boatPickerLines()
     {
-        return remembersPicker() ? listLines("boat", title -> true) : null;
+        return remembersBoatPicker() ? listLines("boat", title -> true) : null;
     }
 
     // The rowboats to Lithkren and back travel straight from Travel, so the
@@ -3070,7 +3192,7 @@ public class TeleportBlockFeature implements KeyListener
         }
     }
 
-    // The boat, ship NPC or guide clicked last, which its picker or chat does not name.
+    // The boat, ship NPC, guide or item clicked last, which its picker or chat does not name.
     private static final class RememberedTransport
     {
         // The legs of the ship NPC clicked last, whose chat lines are read until the next click
@@ -3080,7 +3202,9 @@ public class TeleportBlockFeature implements KeyListener
         private Boat.Network pickerNetwork;
         // True when a Fossil Island rowboat's picker was opened last.
         private boolean fossilPicker;
-        // True once the remembered boat's picker has opened, so its closing forgets the boat.
+        // The item whose destination list was opened last, or null.
+        private Item listItem;
+        // True once the remembered boat's or item's picker has opened, so its closing forgets it.
         private boolean pickerOpened;
         // True when a Mountain Guide around Mount Quidamortem was clicked last, whose chat lines are
         // read until the next click outside a dialogue.
@@ -3098,11 +3222,12 @@ public class TeleportBlockFeature implements KeyListener
             varlamoreGuideChat = false;
         }
 
-        // The picker's closing forgets only the boat, not the ship NPC or guide.
+        // The picker's closing forgets only the boat or item, not the ship NPC or guide.
         private void resetPicker()
         {
             pickerNetwork = null;
             fossilPicker = false;
+            listItem = null;
             pickerOpened = false;
         }
     }

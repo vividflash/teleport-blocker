@@ -75,6 +75,8 @@ everything else. Default `Allow`.
 - **Chronicle**: Champions' Guild.
 - **Cowbell Amulet**: Lumbridge Cow Field.
 - **Sailors' Amulet**: The Pandemonium, Port Roberts, Red Rock, Deepfin Point.
+- **Xeric's Talisman**: Xeric's Lookout, Xeric's Glade, Xeric's Inferno, Xeric's
+  Heart, Xeric's Honour.
 
 **Nature Transport**
 
@@ -129,6 +131,12 @@ everything else. Default `Allow`.
 - **Fossil Island**: Bank Island, Digsite, Fossil Island, Lithkren, Museum
   Camp, North, Mushtree - House on the Hill, Mushtree - Verdant Valley,
   Mushtree - Sticky Swamp, Mushtree - Mushroom Meadow.
+- **Two Way Shuttles**: Al Kharid - Ruins of Unkah, Ape Atoll - Crash Island,
+  Braindeath - Port Phasmatys, Brimhaven - Shilo Village, Corsair Cove -
+  Rimmington, Dorgesh-Kaan - Keldagrim, Dragontooth - Port Phasmatys, Feldip
+  Hills - Karamja, Fishing Guild - Minnows, Fishing Platform - Witchaven, Gnome
+  Stronghold - Piscatoris, Lunar Isle - Pirates' Cove, Mort'ton - The Hollows.
+  Each blocks both directions.
 
 **Special Transport**
 
